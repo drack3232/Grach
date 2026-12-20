@@ -6,8 +6,50 @@ export type Habit = { id: string; title: string; week: boolean[] };
 export type ListItem = { id: string; title: string; done: boolean };
 export type Streak = { id: string; title: string; days: number; goal: number };
 export type Entry = { date: string; text: string };
+/** A block on the Week calendar. `date` null = unscheduled (inbox). `start`/`dur` in minutes. */
+export type WeekBlock = {
+  id: string;
+  title: string;
+  date: string | null;
+  start: number;
+  dur: number;
+  tone: "accent" | "cream" | "muted";
+  done: boolean;
+};
 
 const uid = () => Math.random().toString(36).slice(2, 10);
+
+/** Local ISO date (YYYY-MM-DD), not UTC. */
+export const localIso = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+/** Monday of the week containing `d`, shifted by `offset` weeks. */
+export const weekStart = (d = new Date(), offset = 0) => {
+  const m = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  m.setDate(m.getDate() - ((m.getDay() + 6) % 7) + offset * 7);
+  return m;
+};
+
+const seedWeek = (): WeekBlock[] => {
+  const mon = weekStart();
+  const day = (i: number) => {
+    const d = new Date(mon);
+    d.setDate(d.getDate() + i);
+    return localIso(d);
+  };
+  const b = (title: string, i: number, h: number, dur: number, tone: WeekBlock["tone"] = "accent"): WeekBlock => ({
+    id: uid(), title, date: day(i), start: h * 60, dur, tone, done: false,
+  });
+  return [
+    b("Gym", 0, 7, 60), b("Gym", 2, 7, 60), b("Gym", 4, 7, 60),
+    b("Deep work", 0, 9.5, 120, "cream"), b("Deep work", 1, 9.5, 120, "cream"), b("Deep work", 3, 9.5, 120, "cream"),
+    b("Team sync", 1, 13, 45, "muted"), b("Dentist", 1, 16, 60, "muted"),
+    b("Walk", 2, 18, 30), b("Dinner with friends", 4, 19.5, 120, "cream"),
+    b("Long run", 5, 8, 90), b("Plan next week", 6, 18, 30, "muted"),
+    { id: uid(), title: "Call mom", date: null, start: 0, dur: 30, tone: "muted", done: false },
+    { id: uid(), title: "Buy flowers", date: null, start: 0, dur: 30, tone: "cream", done: false },
+  ];
+};
 
 type State = {
   water: number;
@@ -24,7 +66,13 @@ type State = {
   list: ListItem[];
   streaks: Streak[];
   journal: Entry[];
+  week: WeekBlock[];
 
+  addBlock: (b: Omit<WeekBlock, "id" | "done">) => void;
+  moveBlock: (id: string, date: string | null, start: number) => void;
+  resizeBlock: (id: string, dur: number) => void;
+  toggleBlock: (id: string) => void;
+  removeBlock: (id: string) => void;
   setWater: (n: number) => void;
   setSleep: (h: number) => void;
   addMove: (n: number) => void;
@@ -74,6 +122,15 @@ export const useStore = create<State>()(
         { id: uid(), title: "No sugar on weekdays", days: 13, goal: 14 },
       ],
       journal: [],
+      week: seedWeek(),
+
+      addBlock: (b) => set((s) => ({ week: [...s.week, { ...b, id: uid(), done: false }] })),
+      moveBlock: (id, date, start) =>
+        set((s) => ({ week: s.week.map((w) => (w.id === id ? { ...w, date, start } : w)) })),
+      resizeBlock: (id, dur) =>
+        set((s) => ({ week: s.week.map((w) => (w.id === id ? { ...w, dur: clamp(dur, 15, 8 * 60) } : w)) })),
+      toggleBlock: (id) => set((s) => ({ week: s.week.map((w) => (w.id === id ? { ...w, done: !w.done } : w)) })),
+      removeBlock: (id) => set((s) => ({ week: s.week.filter((w) => w.id !== id) })),
 
       setWater: (n) => set((s) => ({ water: clamp(n, 0, s.waterGoal) })),
       setSleep: (h) =>

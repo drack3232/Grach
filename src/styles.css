@@ -113,3 +113,9 @@ body {
     border-color: rgb(123 134 240 / 0.5);
   }
 }
+
+/* Thin dark scrollbars so inner scroll areas (Week grid) match the glass UI. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(255 255 255 / 0.14) transparent;
+}
