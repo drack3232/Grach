@@ -160,7 +160,7 @@ function TodaysPlan() {
   const parts = (["morning", "evening"] as const).map((part) => [part, plan.filter((p) => p.part === part)] as const);
   return (
     <Card title="Today's plan" icon={Sun} meta={`${done} of ${plan.length}`} className="md:row-span-2 xl:col-span-4">
-      <div className="flex-1 space-y-4">
+      <div className="flex flex-1 flex-col justify-evenly gap-4">
         {parts.map(([part, items]) => (
           <div key={part}>
             <div className="label mb-2 text-[9px] text-faint">{part}</div>

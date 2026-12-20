@@ -88,9 +88,11 @@ const useMaps = create<MapsState>()(
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
-function goalDefault(i: number, n: number): XY {
+// Goals sit on a circle (not a stretched ellipse) around the center, sized to the canvas.
+function goalDefault(i: number, n: number, w: number, h: number): XY {
   const a = -Math.PI / 2 + (i / Math.max(n, 1)) * Math.PI * 2;
-  return { x: 0.5 + Math.cos(a) * 0.3, y: 0.5 + Math.sin(a) * 0.3 };
+  const r = Math.min(w * 0.36, h * 0.3, 300);
+  return { x: 0.5 + (Math.cos(a) * r) / w, y: 0.5 + (Math.sin(a) * r) / h };
 }
 
 function resolvePositions(
@@ -100,13 +102,13 @@ function resolvePositions(
   pos: Record<string, XY>,
   size: { w: number; h: number },
 ) {
-  const out: Record<string, XY> = { focus: pos.focus ?? { x: 0.5, y: 0.5 } };
-  goals.forEach((g, i) => {
-    out[g.id] = pos[g.id] ?? goalDefault(i, goals.length);
-  });
-  // Branches are laid out in pixels so chips never overlap, whatever the canvas size.
   const w = Math.max(1, size.w);
   const h = Math.max(1, size.h);
+  const out: Record<string, XY> = { focus: pos.focus ?? { x: 0.5, y: 0.5 } };
+  goals.forEach((g, i) => {
+    out[g.id] = pos[g.id] ?? goalDefault(i, goals.length, w, h);
+  });
+  // Branches are laid out in pixels so chips never overlap, whatever the canvas size.
   const r = clamp(Math.min(w, h) * 0.2, 80, 140);
   for (const g of goals) {
     if (!expanded[g.id]) continue;
