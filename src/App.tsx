@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { TopBar, type Tab } from "./components/TopBar";
 import { Today } from "./screens/Today";
+import { Week } from "./screens/Week";
 
 export default function App() {
   const [tab, setTab] = useState<Tab>("today");
@@ -10,6 +11,8 @@ export default function App() {
       <TopBar tab={tab} onTab={setTab} />
       {tab === "today" ? (
         <Today />
+      ) : tab === "week" ? (
+        <Week />
       ) : (
         <div className="card mt-6 grid h-80 place-items-center">
           <span className="label text-muted">Coming soon</span>
