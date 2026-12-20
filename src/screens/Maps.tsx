@@ -1,132 +1,154 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { AnimatePresence, motion, useMotionValue } from "framer-motion";
-import { Network, Plus, Trash2, X } from "lucide-react";
+import { ArrowLeft, ChevronRight, CornerDownRight, Network, Plus, Trash2, X } from "lucide-react";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { Card } from "../components/Card";
+import { useSettings } from "../state/settings";
 
-/* ---------- store ---------- */
+/* ---------- store: one tree per year ---------- */
 
-type Goal = { id: string; label: string };
-type Child = { id: string; parent: string; label: string };
 type XY = { x: number; y: number };
+/** `parent: null` only for the root ("<year> Focus"). Any node can have children. */
+type MapNode = { id: string; parent: string | null; label: string };
+/** Dragged positions, per view (the node in the center) and node, as canvas fractions. */
+type YearMap = { nodes: MapNode[]; pos: Record<string, Record<string, XY>> };
 
 type MapsState = {
-  goals: Goal[];
-  children: Child[];
-  pos: Record<string, XY>;
-  expanded: Record<string, boolean>;
-  selected: string;
-  toggle: (id: string) => void;
-  select: (id: string) => void;
-  setPos: (id: string, p: XY) => void;
-  addChild: (parent: string, label: string) => void;
-  addGoal: (label: string) => void;
-  remove: (id: string) => void;
-  reset: () => void;
+  byYear: Record<string, YearMap>;
+  addNode: (year: number, parent: string, label: string) => void;
+  removeNode: (year: number, id: string) => void;
+  setPos: (year: number, view: string, id: string, p: XY) => void;
+  resetYear: (year: number) => void;
 };
 
+export const ROOT = "root";
 const uid = () => Math.random().toString(36).slice(2, 9);
 
-const DEFAULT_GOALS: Goal[] = [
-  { id: "gym", label: "Gym" },
-  { id: "business", label: "Business" },
-  { id: "travel", label: "Travel" },
-  { id: "marriage", label: "Marriage" },
-  { id: "finance", label: "Finance" },
+const DEFAULT_TREE: [string, string, string[]][] = [
+  ["gym", "Gym", ["3x a week", "Run 10k", "Sleep 8h"]],
+  ["business", "Business", ["Launch MVP", "10 clients", "Hire help"]],
+  ["travel", "Travel", ["Japan", "Weekend trips", "Passport"]],
+  ["marriage", "Marriage", ["Plan wedding", "Date nights", "Save together"]],
+  ["finance", "Finance", ["Emergency fund", "Invest monthly", "Cut debt"]],
 ];
 
-const DEFAULT_CHILDREN: [string, string[]][] = [
-  ["gym", ["3x a week", "Run 10k", "Sleep 8h"]],
-  ["business", ["Launch MVP", "10 clients", "Hire help"]],
-  ["travel", ["Japan", "Weekend trips", "Passport"]],
-  ["marriage", ["Plan wedding", "Date nights", "Save together"]],
-  ["finance", ["Emergency fund", "Invest monthly", "Cut debt"]],
-];
-
-const initial = () => ({
-  goals: DEFAULT_GOALS,
-  children: DEFAULT_CHILDREN.flatMap(([parent, labels]) =>
-    labels.map((label, i) => ({ id: `${parent}-${i}`, parent, label })),
-  ),
-  pos: {} as Record<string, XY>,
-  expanded: { gym: true } as Record<string, boolean>,
-  selected: "gym",
+const makeDefault = (): YearMap => ({
+  nodes: [
+    { id: ROOT, parent: null, label: "Focus" },
+    ...DEFAULT_TREE.flatMap(([id, label, kids]) => [
+      { id, parent: ROOT, label },
+      ...kids.map((k, i) => ({ id: `${id}-${i}`, parent: id, label: k })),
+    ]),
+  ],
+  pos: {},
 });
+/** Stable fallback for years that were never edited (keeps selectors referentially stable). */
+const DEFAULT_MAP = makeDefault();
+
+const withYear = (s: MapsState, year: number, f: (m: YearMap) => YearMap) => ({
+  byYear: { ...s.byYear, [year]: f(s.byYear[year] ?? makeDefault()) },
+});
+
+const subtree = (nodes: MapNode[], id: string) => {
+  const out = new Set([id]);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const n of nodes) if (n.parent && out.has(n.parent) && !out.has(n.id)) (out.add(n.id), (grew = true));
+  }
+  return out;
+};
 
 const useMaps = create<MapsState>()(
   persist(
     (set) => ({
-      ...initial(),
-      toggle: (id) => set((s) => ({ expanded: { ...s.expanded, [id]: !s.expanded[id] }, selected: id })),
-      select: (id) => set({ selected: id }),
-      setPos: (id, p) => set((s) => ({ pos: { ...s.pos, [id]: p } })),
-      addChild: (parent, label) =>
-        set((s) => ({
-          children: [...s.children, { id: uid(), parent, label }],
-          expanded: { ...s.expanded, [parent]: true },
-        })),
-      addGoal: (label) =>
-        set((s) => {
-          const id = uid();
-          return { goals: [...s.goals, { id, label }], selected: id };
-        }),
-      remove: (id) =>
-        set((s) => {
-          const goals = s.goals.filter((g) => g.id !== id);
-          const children = s.children.filter((c) => c.id !== id && c.parent !== id);
-          const selected = s.selected === id ? "focus" : s.selected;
-          return { goals, children, selected };
-        }),
-      reset: () => set(initial()),
+      byYear: {},
+      addNode: (year, parent, label) =>
+        set((s) => withYear(s, year, (m) => ({ ...m, nodes: [...m.nodes, { id: uid(), parent, label }] }))),
+      removeNode: (year, id) =>
+        set((s) =>
+          withYear(s, year, (m) => {
+            if (id === ROOT) return m;
+            const gone = subtree(m.nodes, id);
+            return { ...m, nodes: m.nodes.filter((n) => !gone.has(n.id)) };
+          }),
+        ),
+      setPos: (year, view, id, p) =>
+        set((s) => withYear(s, year, (m) => ({ ...m, pos: { ...m.pos, [view]: { ...m.pos[view], [id]: p } } }))),
+      resetYear: (year) => set((s) => ({ byYear: { ...s.byYear, [year]: makeDefault() } })),
     }),
-    { name: "grach-maps" },
+    {
+      name: "grach-maps",
+      version: 1,
+      // v0 had one flat map (goals + children) that was implicitly 2027: move it into byYear["2027"].
+      migrate: (old, version) => {
+        const o = old as {
+          goals?: { id: string; label: string }[];
+          children?: { id: string; parent: string; label: string }[];
+          pos?: Record<string, XY>;
+        };
+        if (version === 0 && o?.goals) {
+          const pos = { ...(o.pos ?? {}) };
+          delete pos.focus;
+          return {
+            byYear: {
+              2027: {
+                nodes: [
+                  { id: ROOT, parent: null, label: "Focus" },
+                  ...o.goals.map((g) => ({ id: g.id, parent: ROOT, label: g.label })),
+                  ...(o.children ?? []).map((c) => ({ id: c.id, parent: c.parent, label: c.label })),
+                ],
+                pos: { [ROOT]: pos },
+              },
+            },
+          };
+        }
+        return old as MapsState;
+      },
+      partialize: (s) => ({ byYear: s.byYear }),
+    },
   ),
 );
 
-/* ---------- layout helpers ---------- */
+/* ---------- layout ---------- */
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
-// Goals sit on a circle (not a stretched ellipse) around the center, sized to the canvas.
-function goalDefault(i: number, n: number, w: number, h: number): XY {
+// Ring nodes sit on a circle (not a stretched ellipse) around the center, sized to the canvas.
+function ringDefault(i: number, n: number, w: number, h: number): XY {
   const a = -Math.PI / 2 + (i / Math.max(n, 1)) * Math.PI * 2;
-  // Far enough from the 2027 Focus bubble (~64px radius + pill), but still inside the canvas.
+  // Far enough from the center bubble (~64px radius + pill), but still inside the canvas.
   const r = clamp(Math.min(w * 0.38, h * 0.38), Math.min(150, w / 2 - 64, h / 2 - 30), 340);
   // On tall, narrow canvases (phones) use the extra height instead of squeezing everything in.
   const ry = h > w * 1.3 ? clamp(h * 0.36, r, 340) : r;
   return { x: 0.5 + (Math.cos(a) * r) / w, y: 0.5 + (Math.sin(a) * ry) / h };
 }
 
-function resolvePositions(
-  goals: Goal[],
-  children: Child[],
-  expanded: Record<string, boolean>,
-  pos: Record<string, XY>,
-  size: { w: number; h: number },
+/** Positions (canvas fractions) for the center, its ring and the chips of each ring node. */
+function layout(
+  ring: MapNode[], chipsOf: (id: string) => MapNode[], pos: Record<string, XY>, size: { w: number; h: number },
 ) {
   const w = Math.max(1, size.w);
   const h = Math.max(1, size.h);
-  const out: Record<string, XY> = { focus: pos.focus ?? { x: 0.5, y: 0.5 } };
-  goals.forEach((g, i) => {
-    out[g.id] = pos[g.id] ?? goalDefault(i, goals.length, w, h);
-  });
-  // Branches are laid out in pixels so chips never overlap, whatever the canvas size.
+  const center = { x: 0.5, y: 0.5 };
+  const out: Record<string, XY> = {};
+  ring.forEach((g, i) => (out[g.id] = pos[g.id] ?? ringDefault(i, ring.length, w, h)));
+
   const r = clamp(Math.min(w, h) * 0.2, 80, 140);
-  for (const g of goals) {
-    if (!expanded[g.id]) continue;
-    const kids = children.filter((c) => c.parent === g.id);
-    const p = out[g.id];
-    const gx = p.x * w;
-    const gy = p.y * h;
-    const away = Math.atan2(gy - out.focus.y * h, gx - out.focus.x * w);
-    // Chips must stay inside the canvas and off the center bubble and the other goals.
-    const fx = out.focus.x * w;
-    const fy = out.focus.y * h;
-    const others = goals.filter((o) => o.id !== g.id).map((o) => ({ x: out[o.id].x * w, y: out[o.id].y * h }));
+  const cx = center.x * w;
+  const cy = center.y * h;
+  for (const g of ring) {
+    const kids = chipsOf(g.id);
+    if (!kids.length) continue;
+    const gx = out[g.id].x * w;
+    const gy = out[g.id].y * h;
+    const away = Math.atan2(gy - cy, gx - cx);
+    // Chips must stay inside the canvas and off the center bubble and the other ring nodes.
+    const others = ring.filter((o) => o.id !== g.id).map((o) => ({ x: out[o.id].x * w, y: out[o.id].y * h }));
     const fits = (q: XY) =>
       q.x > 62 && q.x < w - 62 && q.y > 22 && q.y < h - 22 &&
-      Math.hypot(q.x - fx, q.y - fy) > 120 &&
+      Math.hypot(q.x - cx, q.y - cy) > 120 &&
       others.every((o) => Math.abs(q.x - o.x) > 110 || Math.abs(q.y - o.y) > 40);
     const fan = (base: number, dist: number) => {
       // Chips are wide (~100px) and short (~34px): spreading sideways needs more room than stacking.
@@ -137,44 +159,77 @@ function resolvePositions(
         return { x: gx + Math.cos(a) * dist, y: gy + Math.sin(a) * dist };
       });
     };
-    // Try pointing away from the center first, then rotate (and finally reach further)
-    // until every chip is inside the canvas; clamping instead would pile chips on the edge.
-    // Pick the first fan where every chip fits; otherwise the one with the fewest misfits
+    // First fan where every chip fits, else the one with the fewest misfits
     // (clamping to the edge instead would pile chips on top of each other).
-    let placed: XY[] = fan(away, r);
+    let placed = fan(away, r);
     let bestBad = Infinity;
     search: for (const dist of [r, r * 0.85, r * 1.3]) {
       for (const t of [0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.6, -1.6, 2.2, -2.2, Math.PI]) {
         const cand = fan(away + t, dist);
         const bad = cand.filter((q) => !fits(q)).length;
-        if (bad < bestBad) {
-          bestBad = bad;
-          placed = cand;
-        }
+        if (bad < bestBad) [bestBad, placed] = [bad, cand];
         if (bad === 0) break search;
       }
     }
-    placed = placed.map((q) => ({ x: clamp(q.x, 62, w - 62), y: clamp(q.y, 22, h - 22) }));
     kids.forEach((c, i) => {
-      out[c.id] = pos[c.id] ?? { x: placed[i].x / w, y: placed[i].y / h };
+      const q = placed[i];
+      out[c.id] = pos[c.id] ?? { x: clamp(q.x, 62, w - 62) / w, y: clamp(q.y, 22, h - 22) / h };
     });
   }
-  return out;
+  return { center, out };
 }
 
 /* ---------- screen ---------- */
 
 export function Maps() {
+  const year = useSettings((s) => s.year);
+  const map = useMaps((s) => s.byYear[year]) ?? DEFAULT_MAP;
+  // Navigation stack: ids from the root to the node in the center.
+  const [path, setPath] = useState<string[]>([ROOT]);
+
+  // A new year (or a deleted node) can leave the path pointing nowhere: fall back to its valid prefix.
+  const valid = useMemo(() => {
+    const ids = new Set(map.nodes.map((n) => n.id));
+    const keep: string[] = [];
+    for (const id of path) {
+      if (!ids.has(id)) break;
+      keep.push(id);
+    }
+    return keep.length ? keep : [ROOT];
+  }, [path, map.nodes]);
+  useEffect(() => setPath([ROOT]), [year]);
+
+  const back = () => setPath((p) => (p.length > 1 ? p.slice(0, -1) : p));
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (e.key === "Escape" && !(t && /^(INPUT|TEXTAREA)$/.test(t.tagName))) back();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   return (
     <main className="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-12">
-      <Canvas />
-      <SidePanel />
+      <Canvas year={year} map={map} path={valid} onEnter={(id) => setPath([...valid, id])} onPath={setPath} onBack={back} />
+      <SidePanel year={year} map={map} path={valid} onEnter={(id) => setPath([...valid, id])} onBack={back} />
     </main>
   );
 }
 
-function Canvas() {
-  const { goals, children, pos, expanded: storedExpanded, selected, toggle, select, setPos } = useMaps();
+const labelOf = (n: MapNode, year: number) => (n.id === ROOT ? `${year} Focus` : n.label);
+
+function Canvas({
+  year, map, path, onEnter, onPath, onBack,
+}: {
+  year: number;
+  map: YearMap;
+  path: string[];
+  onEnter: (id: string) => void;
+  onPath: (p: string[]) => void;
+  onBack: () => void;
+}) {
+  const setPos = useMaps((s) => s.setPos);
   const ref = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 600, h: 500 });
   const [live, setLive] = useState<Record<string, XY>>({});
@@ -188,24 +243,40 @@ function Canvas() {
     return () => ro.disconnect();
   }, []);
 
-  // Narrow canvas (phones): only the selected goal shows its branches, so chips never pile up.
+  const view = path[path.length - 1];
+  const byId = useMemo(() => new Map(map.nodes.map((n) => [n.id, n])), [map.nodes]);
+  const kidsOf = useMemo(() => {
+    const m = new Map<string, MapNode[]>();
+    for (const n of map.nodes) if (n.parent) m.set(n.parent, [...(m.get(n.parent) ?? []), n]);
+    return m;
+  }, [map.nodes]);
+
+  const focus = byId.get(view)!;
+  const ring = kidsOf.get(view) ?? [];
+  // Phones: no grandchild chips, they cannot fit; tap a node to go into it instead.
   const narrow = size.w < 640;
-  const expanded = useMemo(
-    () => (narrow ? { [selected]: !!storedExpanded[selected] } : storedExpanded),
-    [narrow, selected, storedExpanded],
+  const chipsOf = (id: string) => (narrow ? [] : kidsOf.get(id) ?? []);
+  const viewPos = map.pos[view] ?? {};
+  const { center, out } = useMemo(
+    () => layout(ring, chipsOf, viewPos, size),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [ring, kidsOf, viewPos, size, narrow],
   );
-  const base = useMemo(() => resolvePositions(goals, children, expanded, pos, size), [goals, children, expanded, pos, size]);
+
   const px = (id: string): XY => {
-    const p = base[id];
+    const p = id === view ? center : out[id];
     const l = live[id];
     return { x: p.x * size.w + (l?.x ?? 0), y: p.y * size.h + (l?.y ?? 0) };
   };
 
-  const visibleKids = children.filter((c) => expanded[c.parent] && base[c.id] && goals.some((g) => g.id === c.parent));
+  const basePx = (id: string): XY => {
+    const p = id === view ? center : out[id];
+    return { x: p.x * size.w, y: p.y * size.h };
+  };
 
   const dragEnd = (id: string, dx: number, dy: number) => {
-    const p = base[id];
-    setPos(id, { x: clamp(p.x + dx / size.w, 0.05, 0.95), y: clamp(p.y + dy / size.h, 0.05, 0.95) });
+    const p = out[id];
+    if (p) setPos(year, view, id, { x: clamp(p.x + dx / size.w, 0.05, 0.95), y: clamp(p.y + dy / size.h, 0.05, 0.95) });
     setLive((l) => {
       const n = { ...l };
       delete n[id];
@@ -221,123 +292,179 @@ function Canvas() {
     return `M${a.x},${a.y} Q${mx + nx},${my + ny} ${b.x},${b.y}`;
   };
 
+  // One flat list keyed by node id: when a ring node becomes the center (or back), framer-motion
+  // `layout` animates the same element from its old box to its new one.
+  const visible: { node: MapNode; kind: Kind; parent?: string }[] = [
+    { node: focus, kind: "focus" },
+    ...ring.map((n) => ({ node: n, kind: "ring" as const })),
+    ...ring.flatMap((g) => chipsOf(g.id).map((c) => ({ node: c, kind: "chip" as const, parent: g.id }))),
+  ];
+
   return (
-    <Card title="2027 mind map" icon={Network} meta="tap a goal, drag to rearrange" className="lg:col-span-9">
+    <Card title={`${year} mind map`} icon={Network} meta="tap a node to open it · Esc to go back" className="lg:col-span-9">
       <div
         ref={ref}
-        className="relative h-[600px] min-h-[460px] lg:h-[calc(100vh-196px)] w-full overflow-hidden rounded-2xl border border-line bg-black/20"
+        className="relative h-[600px] min-h-[460px] w-full overflow-hidden rounded-2xl border border-line bg-black/20 lg:h-[calc(100vh-196px)]"
         style={{ touchAction: "pan-y" }}
       >
-        <svg className="pointer-events-none absolute inset-0" width={size.w} height={size.h}>
+        {/* Breadcrumbs + back */}
+        <div className="absolute left-3 top-3 z-20 flex max-w-[calc(100%-24px)] items-center gap-2">
+          <AnimatePresence>
+            {path.length > 1 && (
+              <motion.button
+                key="back"
+                initial={{ opacity: 0, x: -8 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: -8 }}
+                onClick={onBack}
+                className="pill-btn flex shrink-0 items-center gap-1.5 bg-ink-800/80 px-3 py-1.5 backdrop-blur"
+                aria-label="Back"
+              >
+                <ArrowLeft size={13} /> Back
+              </motion.button>
+            )}
+          </AnimatePresence>
+          <nav className="meta flex min-w-0 items-center gap-1 overflow-x-auto whitespace-nowrap rounded-full border border-line bg-ink-800/70 px-3 py-1.5 backdrop-blur">
+            {path.map((id, i) => {
+              const n = byId.get(id);
+              if (!n) return null;
+              const last = i === path.length - 1;
+              return (
+                <span key={id} className="flex items-center gap-1">
+                  {i > 0 && <ChevronRight size={11} className="text-faint" />}
+                  <button
+                    disabled={last}
+                    onClick={() => onPath(path.slice(0, i + 1))}
+                    className={last ? "text-accent-soft" : "hover:text-text"}
+                  >
+                    {labelOf(n, year)}
+                  </button>
+                </span>
+              );
+            })}
+          </nav>
+        </div>
+
+        {/* Lines re-mount per view so they fade in after the bubbles have moved. */}
+        <svg key={view} className="pointer-events-none absolute inset-0" width={size.w} height={size.h}>
           <defs>
             <linearGradient id="mapLine" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2={size.w} y2={size.h}>
               <stop offset="0" stopColor="#7b86f0" stopOpacity="0.7" />
               <stop offset="1" stopColor="#a7b0ff" stopOpacity="0.35" />
             </linearGradient>
           </defs>
-          {goals.map((g) => (
-            <path key={g.id} d={curve(px("focus"), px(g.id))} fill="none" stroke="url(#mapLine)" strokeWidth={1.5} />
+          {ring.map((g) => (
+            <motion.path
+              key={g.id}
+              d={curve(px(view), px(g.id))}
+              fill="none"
+              stroke="url(#mapLine)"
+              strokeWidth={1.5}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ delay: 0.3, duration: 0.3 }}
+            />
           ))}
-          <AnimatePresence>
-            {visibleKids.map((c) => (
+          {visible
+            .filter((v) => v.kind === "chip")
+            .map((v) => (
               <motion.path
-                key={c.id}
-                d={curve(px(c.parent), px(c.id))}
+                key={v.node.id}
+                d={curve(px(v.parent!), px(v.node.id))}
                 fill="none"
                 stroke="#7b86f0"
                 strokeWidth={1}
                 strokeDasharray="3 4"
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 0.55 }}
-                exit={{ opacity: 0 }}
+                transition={{ delay: 0.35, duration: 0.3 }}
+              />
+            ))}
+        </svg>
+
+          <AnimatePresence>
+            {visible.map(({ node, kind, parent }) => (
+              <Bubble
+                key={node.id}
+                id={node.id}
+                at={basePx(node.id)}
+                from={parent ? px(parent) : kind === "ring" ? px(view) : undefined}
+                kind={kind}
+                label={labelOf(node, year)}
+                count={(kidsOf.get(node.id) ?? []).length}
+                draggable={kind !== "focus"}
+                onTap={() => {
+                  if (kind === "ring") onEnter(node.id);
+                  else if (kind === "chip" && parent) onPath([...path, parent, node.id]);
+                }}
+                onDrag={(dx, dy) => setLive((l) => ({ ...l, [node.id]: { x: dx, y: dy } }))}
+                onEnd={dragEnd}
               />
             ))}
           </AnimatePresence>
-        </svg>
 
-        <Bubble
-          id="focus"
-          at={px("focus")}
-          kind="focus"
-          label="2027 Focus"
-          selected={selected === "focus"}
-          onTap={() => select("focus")}
-          onDrag={(dx, dy) => setLive((l) => ({ ...l, focus: { x: dx, y: dy } }))}
-          onEnd={dragEnd}
-        />
-        {goals.map((g) => (
-          <Bubble
-            key={g.id}
-            id={g.id}
-            at={px(g.id)}
-            kind="goal"
-            label={g.label}
-            open={!!expanded[g.id]}
-            selected={selected === g.id}
-            onTap={() => toggle(g.id)}
-            onDrag={(dx, dy) => setLive((l) => ({ ...l, [g.id]: { x: dx, y: dy } }))}
-            onEnd={dragEnd}
-          />
-        ))}
-        <AnimatePresence>
-          {visibleKids.map((c) => (
-            <Bubble
-              key={c.id}
-              id={c.id}
-              at={px(c.id)}
-              from={px(c.parent)}
-              kind="child"
-              label={c.label}
-              onTap={() => select(c.parent)}
-              onDrag={(dx, dy) => setLive((l) => ({ ...l, [c.id]: { x: dx, y: dy } }))}
-              onEnd={dragEnd}
-              onRemove={() => useMaps.getState().remove(c.id)}
-            />
-          ))}
-        </AnimatePresence>
+        {ring.length === 0 && (
+          <motion.p
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ delay: 0.4 }}
+            className="meta pointer-events-none absolute inset-x-0 bottom-6 text-center"
+          >
+            Nothing here yet. Add a branch in the side panel.
+          </motion.p>
+        )}
       </div>
     </Card>
   );
 }
 
+type Kind = "focus" | "ring" | "chip";
+
 function Bubble({
-  id, at, from, kind, label, open, selected, onTap, onDrag, onEnd, onRemove,
+  id, at, from, kind, label, count, draggable, onTap, onDrag, onEnd,
 }: {
   id: string;
   at: XY;
   from?: XY;
-  kind: "focus" | "goal" | "child";
+  kind: Kind;
   label: string;
-  open?: boolean;
-  selected?: boolean;
+  count: number;
+  draggable: boolean;
   onTap: () => void;
   onDrag: (dx: number, dy: number) => void;
   onEnd: (id: string, dx: number, dy: number) => void;
-  onRemove?: () => void;
 }) {
   const x = useMotionValue(0);
   const y = useMotionValue(0);
   const moved = useRef(false);
+  const spring = { type: "spring" as const, stiffness: 220, damping: 26 };
 
-  const cls =
+  const shape =
     kind === "focus"
-      ? "size-[104px] text-[15px] sm:size-[128px] sm:text-lg text-ink-950 font-bold"
-      : kind === "goal"
-        ? `px-3.5 py-2 text-xs sm:px-5 sm:py-3 sm:text-sm font-semibold border ${
-            open || selected ? "border-accent bg-accent/25 text-text shadow-glow" : "border-line-strong bg-ink-700/80 text-text"
-          }`
-        : "px-2.5 py-1 text-[11px] sm:text-xs border border-line-strong bg-ink-800/90 text-muted";
+      ? "size-[112px] sm:size-[136px] text-ink-950 font-bold"
+      : kind === "ring"
+        ? "px-3.5 py-2 text-xs sm:px-5 sm:py-3 sm:text-sm font-semibold border border-line-strong bg-ink-700/85 text-text hover:border-accent hover:shadow-glow"
+        : "px-2.5 py-1 text-[11px] sm:text-xs border border-line-strong bg-ink-800/90 text-muted hover:text-text";
 
   return (
-    <div className="absolute" style={{ left: at.x, top: at.y, transform: "translate(-50%, -50%)", zIndex: kind === "child" ? 3 : 2 }}>
+    // Zero-size box at the node's point, centered with flex. left/top spring-animate, so a ring
+    // node glides into the center when opened (and back out on Back).
+    <motion.div
+      className="absolute flex size-0 items-center justify-center"
+      style={{ zIndex: kind === "chip" ? 3 : kind === "ring" ? 4 : 2 }}
+      initial={{ left: (from ?? at).x, top: (from ?? at).y }}
+      animate={{ left: at.x, top: at.y }}
+      transition={spring}
+    >
       <motion.div
-        initial={from ? { opacity: 0, scale: 0.2, x: from.x - at.x, y: from.y - at.y } : { opacity: 0, scale: 0.6 }}
-        animate={{ opacity: 1, scale: 1, x: 0, y: 0 }}
-        exit={from ? { opacity: 0, scale: 0.2, x: from.x - at.x, y: from.y - at.y } : { opacity: 0 }}
-        transition={{ type: "spring", stiffness: 260, damping: 22 }}
+        initial={{ opacity: 0, scale: from ? 0.3 : 0.6 }}
+        animate={{ opacity: 1, scale: 1 }}
+        exit={{ opacity: 0, scale: 0.4, transition: { duration: 0.2 } }}
+        transition={spring}
+        className="shrink-0"
       >
         <motion.div
-          drag
+          drag={draggable}
           dragMomentum={false}
           dragElastic={0}
           style={{ x, y, touchAction: "none" }}
@@ -352,8 +479,8 @@ function Bubble({
           onTap={() => {
             if (!moved.current) onTap();
           }}
-          whileTap={{ scale: 0.96 }}
-          className="cursor-grab active:cursor-grabbing"
+          whileTap={kind === "focus" ? undefined : { scale: 0.95 }}
+          className={kind === "focus" ? "cursor-default" : "cursor-pointer active:cursor-grabbing"}
         >
           {kind === "focus" ? (
             <div className="relative grid place-items-center">
@@ -363,81 +490,115 @@ function Bubble({
                 transition={{ duration: 3, repeat: Infinity, ease: "easeInOut" }}
               />
               <motion.div
-                animate={{ boxShadow: ["0 0 30px rgb(123 134 240 / 0.45)", "0 0 70px rgb(123 134 240 / 0.8)", "0 0 30px rgb(123 134 240 / 0.45)"] }}
+                animate={{
+                  boxShadow: ["0 0 30px rgb(123 134 240 / 0.45)", "0 0 70px rgb(123 134 240 / 0.8)", "0 0 30px rgb(123 134 240 / 0.45)"],
+                }}
                 transition={{ duration: 3, repeat: Infinity, ease: "easeInOut" }}
-                className={`relative grid place-items-center rounded-full text-center leading-tight ${cls} ${
-                  selected ? "ring-2 ring-cream/70" : ""
-                }`}
-                style={{ background: "radial-gradient(circle at 35% 30%, #c9cfff, #7b86f0 55%, #4a54c4)" }}
+                className={`relative grid place-items-center rounded-full text-center leading-tight ${shape}`}
+                style={{ background: "radial-gradient(circle at 35% 30%, #c9cfff, #7b86f0 55%, #4a54c4)", borderRadius: 9999 }}
               >
-                <span className="num px-2 text-[22px] sm:text-[28px]">{label}</span>
+                <span className="num px-3 text-[22px] sm:text-[28px]">
+                  {label}
+                </span>
               </motion.div>
             </div>
           ) : (
-            <div className={`flex select-none items-center gap-1.5 whitespace-nowrap rounded-full backdrop-blur ${cls}`}>
-              {label}
-              {onRemove && (
-                <button
-                  aria-label={`Delete ${label}`}
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onClick={onRemove}
-                  className="grid size-4 place-items-center rounded-full text-faint hover:text-text"
-                >
-                  <X size={10} />
-                </button>
+            <div
+              className={`flex select-none items-center gap-1.5 whitespace-nowrap backdrop-blur transition-colors ${shape}`}
+              style={{ borderRadius: 9999 }}
+            >
+              <span>{label}</span>
+              {kind === "ring" && count > 0 && (
+                <span className="meta grid min-w-4 place-items-center rounded-full bg-accent/25 px-1 text-[9px] text-accent-soft">
+                  {count}
+                </span>
               )}
             </div>
           )}
         </motion.div>
       </motion.div>
-    </div>
+    </motion.div>
   );
 }
 
-function SidePanel() {
-  const { goals, children, selected, addChild, addGoal, remove, reset } = useMaps();
+function SidePanel({
+  year, map, path, onEnter, onBack,
+}: {
+  year: number;
+  map: YearMap;
+  path: string[];
+  onEnter: (id: string) => void;
+  onBack: () => void;
+}) {
+  const { addNode, removeNode, resetYear } = useMaps();
   const [text, setText] = useState("");
-  const goal = goals.find((g) => g.id === selected);
-  const kids = useMemo(() => children.filter((c) => c.parent === selected), [children, selected]);
+  const view = path[path.length - 1];
+  const node = map.nodes.find((n) => n.id === view);
+  const kids = useMemo(() => map.nodes.filter((n) => n.parent === view), [map.nodes, view]);
+  const countOf = (id: string) => map.nodes.filter((n) => n.parent === id).length;
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const t = text.trim();
     if (!t) return;
-    if (goal) addChild(goal.id, t);
-    else addGoal(t);
+    addNode(year, view, t);
     setText("");
   };
 
+  const title = node ? labelOf(node, year) : `${year} Focus`;
   return (
-    <Card title={goal ? goal.label : "2027 Focus"} icon={Plus} meta={goal ? `${kids.length} branches` : `${goals.length} goals`} className="lg:col-span-3">
+    <Card title={title} icon={Plus} meta={`${kids.length} ${kids.length === 1 ? "branch" : "branches"}`} className="lg:col-span-3">
       <p className="meta mb-3">
-        {goal ? "Add a branch to this goal." : "Select a goal, or add a new one."}
+        {view === ROOT ? "Your big areas for the year. Tap one to open it." : "Break it down further, or open a branch."}
       </p>
       <form onSubmit={submit} className="flex gap-2">
-        <input className="input" value={text} onChange={(e) => setText(e.target.value)} placeholder={goal ? "New branch..." : "New goal..."} />
+        <input className="input" value={text} onChange={(e) => setText(e.target.value)} placeholder={view === ROOT ? "New goal..." : "New branch..."} />
         <button type="submit" className="pill-btn primary grid size-[42px] shrink-0 place-items-center" aria-label="Add">
           <Plus size={16} />
         </button>
       </form>
       <ul className="mt-3 space-y-1.5">
-        {kids.map((c) => (
-          <li key={c.id} className="flex items-center justify-between rounded-xl border border-line bg-black/20 px-3 py-2 text-[13px]">
-            <span>{c.label}</span>
-            <button aria-label="Delete" onClick={() => remove(c.id)} className="text-faint hover:text-text">
-              <Trash2 size={13} />
-            </button>
-          </li>
-        ))}
+        <AnimatePresence initial={false}>
+          {kids.map((c) => (
+            <motion.li
+              key={c.id}
+              layout
+              initial={{ opacity: 0, y: -4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, height: 0 }}
+              className="flex items-center gap-2 rounded-xl border border-line bg-black/20 px-3 py-2 text-[13px]"
+            >
+              <button onClick={() => onEnter(c.id)} className="flex min-w-0 flex-1 items-center gap-2 text-left hover:text-accent-soft">
+                <CornerDownRight size={12} className="shrink-0 text-faint" />
+                <span className="truncate">{c.label}</span>
+                {countOf(c.id) > 0 && <span className="meta">{countOf(c.id)}</span>}
+              </button>
+              <button aria-label={`Delete ${c.label}`} onClick={() => removeNode(year, c.id)} className="text-faint hover:text-text">
+                <Trash2 size={13} />
+              </button>
+            </motion.li>
+          ))}
+        </AnimatePresence>
       </ul>
       <div className="mt-4 flex flex-wrap gap-2">
-        {goal && (
-          <button className="pill-btn px-3 py-1.5" onClick={() => remove(goal.id)}>
-            Delete goal
-          </button>
+        {view !== ROOT && (
+          <>
+            <button className="pill-btn flex items-center gap-1.5 px-3 py-1.5" onClick={onBack}>
+              <ArrowLeft size={12} /> Back
+            </button>
+            <button
+              className="pill-btn flex items-center gap-1.5 px-3 py-1.5"
+              onClick={() => {
+                onBack();
+                removeNode(year, view);
+              }}
+            >
+              <X size={12} /> Delete “{node?.label}”
+            </button>
+          </>
         )}
-        <button className="pill-btn px-3 py-1.5" onClick={reset}>
-          Reset map
+        <button className="pill-btn px-3 py-1.5" onClick={() => resetYear(year)}>
+          Reset {year} map
         </button>
       </div>
     </Card>

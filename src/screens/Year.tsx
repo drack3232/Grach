@@ -1,37 +1,50 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { motion } from "framer-motion";
-import { CalendarDays, Compass, Plus, Target, Trash2 } from "lucide-react";
+import { AnimatePresence, motion } from "framer-motion";
+import { CalendarDays, ChevronLeft, ChevronRight, Compass, Plus, Target, Trash2 } from "lucide-react";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { Card, CheckCircle } from "../components/Card";
+import { useSettings } from "../state/settings";
 
 /* ---------- store ---------- */
 
 const AXES = ["Body", "Mind", "Work", "Money", "Love", "Family", "Fun", "Growth"] as const;
 type Goal = { id: string; text: string; done: boolean };
+type YearData = { goals: Goal[]; wheel: number[] };
+
+const DEFAULT_2027: YearData = {
+  wheel: [6, 5, 7, 4, 6, 7, 5, 6],
+  goals: [
+    { id: "g1", text: "Get fit and run a 10k", done: false },
+    { id: "g2", text: "Launch the business", done: false },
+    { id: "g3", text: "Save 3 months of expenses", done: false },
+  ],
+};
+const DEFAULT_OTHER: YearData = { wheel: AXES.map(() => 5), goals: [] };
+const defaultFor = (year: number): YearData => (year === 2027 ? DEFAULT_2027 : DEFAULT_OTHER);
 
 type YearState = {
-  wheel: number[];
+  byYear: Record<string, YearData>;
   marks: Record<string, 1 | 2>;
-  goals: Goal[];
-  setWheel: (i: number, v: number) => void;
+  setWheel: (year: number, i: number, v: number) => void;
   cycleMark: (key: string) => void;
-  addGoal: (text: string) => void;
-  toggleGoal: (id: string) => void;
-  removeGoal: (id: string) => void;
+  addGoal: (year: number, text: string) => void;
+  toggleGoal: (year: number, id: string) => void;
+  removeGoal: (year: number, id: string) => void;
+};
+
+const patchYear = (s: YearState, year: number, fn: (d: YearData) => YearData) => {
+  const k = String(year);
+  return { byYear: { ...s.byYear, [k]: fn(s.byYear[k] ?? defaultFor(year)) } };
 };
 
 const useYear = create<YearState>()(
   persist(
     (set) => ({
-      wheel: [6, 5, 7, 4, 6, 7, 5, 6],
+      byYear: {},
       marks: {},
-      goals: [
-        { id: "g1", text: "Get fit and run a 10k", done: false },
-        { id: "g2", text: "Launch the business", done: false },
-        { id: "g3", text: "Save 3 months of expenses", done: false },
-      ],
-      setWheel: (i, v) => set((s) => ({ wheel: s.wheel.map((x, j) => (j === i ? v : x)) })),
+      setWheel: (year, i, v) =>
+        set((s) => patchYear(s, year, (d) => ({ ...d, wheel: d.wheel.map((x, j) => (j === i ? v : x)) }))),
       cycleMark: (key) =>
         set((s) => {
           const marks = { ...s.marks };
@@ -40,12 +53,39 @@ const useYear = create<YearState>()(
           else marks[key] = (cur + 1) as 1 | 2;
           return { marks };
         }),
-      addGoal: (text) =>
-        set((s) => ({ goals: [...s.goals, { id: Math.random().toString(36).slice(2, 9), text, done: false }] })),
-      toggleGoal: (id) => set((s) => ({ goals: s.goals.map((g) => (g.id === id ? { ...g, done: !g.done } : g)) })),
-      removeGoal: (id) => set((s) => ({ goals: s.goals.filter((g) => g.id !== id) })),
+      addGoal: (year, text) =>
+        set((s) =>
+          patchYear(s, year, (d) => ({
+            ...d,
+            goals: [...d.goals, { id: Math.random().toString(36).slice(2, 9), text, done: false }],
+          })),
+        ),
+      toggleGoal: (year, id) =>
+        set((s) => patchYear(s, year, (d) => ({ ...d, goals: d.goals.map((g) => (g.id === id ? { ...g, done: !g.done } : g)) }))),
+      removeGoal: (year, id) =>
+        set((s) => patchYear(s, year, (d) => ({ ...d, goals: d.goals.filter((g) => g.id !== id) }))),
     }),
-    { name: "grach-year" },
+    {
+      name: "grach-year",
+      version: 1,
+      // v0 stored flat `goals`/`wheel` (implicitly 2027); move them under byYear["2027"].
+      migrate: (persisted, version) => {
+        const old = (persisted ?? {}) as {
+          goals?: Goal[];
+          wheel?: number[];
+          marks?: Record<string, 1 | 2>;
+          byYear?: Record<string, YearData>;
+        };
+        if (version >= 1) return old as unknown as YearState;
+        return {
+          marks: old.marks ?? {},
+          byYear: {
+            ...(old.byYear ?? {}),
+            "2027": { goals: old.goals ?? DEFAULT_2027.goals, wheel: old.wheel ?? DEFAULT_2027.wheel },
+          },
+        } as unknown as YearState;
+      },
+    },
   ),
 );
 
@@ -63,31 +103,65 @@ export function Year() {
 }
 
 const DAY_MS = 86_400_000;
-const START = new Date(2027, 0, 1);
-const END = new Date(2028, 0, 1);
 const keyOf = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const isLeap = (y: number) => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+const daysIn = (y: number) => (isLeap(y) ? 366 : 365);
 
 function Hero() {
+  const year = useSettings((s) => s.year);
+  const setYear = useSettings((s) => s.setYear);
   const now = new Date();
-  const before = now < START;
-  const after = now >= END;
-  const daysTo = Math.ceil((START.getTime() - now.getTime()) / DAY_MS);
-  const dayNo = Math.min(365, Math.floor((now.getTime() - START.getTime()) / DAY_MS) + 1);
-  const pct = before
-    ? 1 - daysTo / 365
-    : after
-      ? 1
-      : dayNo / 365;
+  const curYear = now.getFullYear();
+  const start = new Date(year, 0, 1);
+  const total = daysIn(year);
+  const before = now < start;
+  const after = year < curYear;
+  const daysTo = Math.ceil((start.getTime() - now.getTime()) / DAY_MS);
+  const dayNo = Math.min(total, Math.floor((now.getTime() - start.getTime()) / DAY_MS) + 1);
+  const pct = before ? Math.max(0, Math.min(1, 1 - daysTo / daysIn(year - 1))) : after ? 1 : dayNo / total;
+  const dirRef = useRef(1);
+  const go = (y: number) => {
+    dirRef.current = y >= year ? 1 : -1;
+    setYear(y);
+  };
+  const quick = year === curYear ? { label: "Next year", y: curYear + 1 } : { label: "This year", y: curYear };
 
   return (
     <section className="card lg:col-span-7">
-      <div className="num text-[72px] text-text">2027</div>
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+        <div className="relative h-[80px] min-w-[220px] overflow-hidden">
+          <AnimatePresence mode="popLayout" initial={false} custom={dirRef.current}>
+            <motion.div
+              key={year}
+              custom={dirRef.current}
+              initial={{ y: dirRef.current * 40, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: dirRef.current * -40, opacity: 0 }}
+              transition={{ duration: 0.25, ease: "easeOut" }}
+              className="num text-[72px] leading-[80px] text-text"
+            >
+              {year}
+            </motion.div>
+          </AnimatePresence>
+        </div>
+        <div className="flex items-center gap-2">
+          <button className="pill-btn grid size-9 place-items-center" aria-label="Previous year" onClick={() => go(year - 1)}>
+            <ChevronLeft size={16} />
+          </button>
+          <button className="pill-btn grid size-9 place-items-center" aria-label="Next year" onClick={() => go(year + 1)}>
+            <ChevronRight size={16} />
+          </button>
+          <button className="pill-btn px-3 py-1.5 text-[12px]" onClick={() => go(quick.y)}>
+            {quick.label}
+          </button>
+        </div>
+      </div>
       <p className="mt-1 text-sm font-semibold">
-        {before ? `${daysTo} day${daysTo === 1 ? "" : "s"} to go` : after ? "Year complete" : `Day ${dayNo} of 365`}
+        {before ? `${daysTo} day${daysTo === 1 ? "" : "s"} to go` : after ? "Year complete" : `Day ${dayNo} of ${total}`}
       </p>
       <p className="meta mt-1">
-        {before ? "Countdown to January 1st" : after ? "On to the next one" : `${365 - dayNo} days left`}
+        {before ? "Countdown to January 1st" : after ? "On to the next one" : `${total - dayNo} days left`}
       </p>
       <div className="mt-5">
         <div className="h-1.5 overflow-hidden rounded-full bg-white/8">
@@ -107,7 +181,15 @@ function Hero() {
 /* ---------- Goals ---------- */
 
 function GoalsCard() {
-  const { goals, addGoal, toggleGoal, removeGoal } = useYear();
+  const year = useSettings((s) => s.year);
+  const data = useYear((s) => s.byYear[String(year)]) ?? defaultFor(year);
+  const goals = data.goals;
+  const addGoalFn = useYear((s) => s.addGoal);
+  const toggleGoalFn = useYear((s) => s.toggleGoal);
+  const removeGoalFn = useYear((s) => s.removeGoal);
+  const addGoal = (t: string) => addGoalFn(year, t);
+  const toggleGoal = (id: string) => toggleGoalFn(year, id);
+  const removeGoal = (id: string) => removeGoalFn(year, id);
   const [text, setText] = useState("");
   const done = goals.filter((g) => g.done).length;
   const submit = (e: FormEvent) => {
@@ -116,7 +198,7 @@ function GoalsCard() {
     setText("");
   };
   return (
-    <Card title="Goals for 2027" icon={Target} meta={`${done}/${goals.length}`} className="lg:col-span-5">
+    <Card title={`Goals for ${year}`} icon={Target} meta={`${done}/${goals.length}`} className="lg:col-span-5">
       <ul className="space-y-1">
         {goals.map((g) => (
           <li key={g.id} className="group flex items-center gap-3 rounded-xl px-1 py-1.5">
@@ -150,7 +232,10 @@ const pt = (i: number, v: number): [number, number] => {
 const poly = (vals: number[]) => vals.map((v, i) => pt(i, v).join(",")).join(" ");
 
 function LifeWheel() {
-  const { wheel, setWheel } = useYear();
+  const year = useSettings((s) => s.year);
+  const wheel = (useYear((s) => s.byYear[String(year)]) ?? defaultFor(year)).wheel;
+  const setWheelFn = useYear((s) => s.setWheel);
+  const setWheel = (i: number, v: number) => setWheelFn(year, i, v);
   const avg = wheel.reduce((a, b) => a + b, 0) / wheel.length;
   return (
     <Card title="Life wheel" icon={Compass} meta="0 to 10" className="lg:col-span-12">
@@ -235,11 +320,13 @@ const GAP = 3;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 function YearInDays() {
+  const year = useSettings((s) => s.year);
   const marks = useYear((s) => s.marks);
   const cycleMark = useYear((s) => s.cycleMark);
   const todayKey = keyOf(new Date());
-  const offset = (START.getDay() + 6) % 7;
-  const cols = Math.ceil((365 + offset) / 7);
+  const total = daysIn(year);
+  const offset = (new Date(year, 0, 1).getDay() + 6) % 7;
+  const cols = Math.ceil((total + offset) / 7);
 
   // Stretch the grid to the card width; below MIN_CELL it scrolls sideways.
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -258,8 +345,8 @@ function YearInDays() {
 
   const days = useMemo(
     () =>
-      Array.from({ length: 365 }, (_, d) => {
-        const date = new Date(2027, 0, 1 + d);
+      Array.from({ length: total }, (_, d) => {
+        const date = new Date(year, 0, 1 + d);
         return {
           key: keyOf(date),
           date,
@@ -267,11 +354,11 @@ function YearInDays() {
           row: (date.getDay() + 6) % 7,
         };
       }),
-    [offset],
+    [offset, year, total],
   );
   const monthCols = useMemo(() => days.filter((d) => d.date.getDate() === 1).map((d) => ({ m: d.date.getMonth(), col: d.col })), [days]);
   const nowT = Date.now();
-  const marked = Object.keys(marks).length;
+  const marked = useMemo(() => Object.keys(marks).filter((k) => k.startsWith(`${year}-`)).length, [marks, year]);
 
   return (
     <Card title="Year in days" icon={CalendarDays} meta={`${marked} marked`} className="lg:col-span-12">
