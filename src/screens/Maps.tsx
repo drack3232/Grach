@@ -91,8 +91,11 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 // Goals sit on a circle (not a stretched ellipse) around the center, sized to the canvas.
 function goalDefault(i: number, n: number, w: number, h: number): XY {
   const a = -Math.PI / 2 + (i / Math.max(n, 1)) * Math.PI * 2;
-  const r = Math.min(w * 0.36, h * 0.3, 300);
-  return { x: 0.5 + (Math.cos(a) * r) / w, y: 0.5 + (Math.sin(a) * r) / h };
+  // Far enough from the 2027 Focus bubble (~64px radius + pill), but still inside the canvas.
+  const r = clamp(Math.min(w * 0.38, h * 0.38), Math.min(150, w / 2 - 64, h / 2 - 30), 340);
+  // On tall, narrow canvases (phones) use the extra height instead of squeezing everything in.
+  const ry = h > w * 1.3 ? clamp(h * 0.36, r, 340) : r;
+  return { x: 0.5 + (Math.cos(a) * r) / w, y: 0.5 + (Math.sin(a) * ry) / h };
 }
 
 function resolvePositions(
@@ -114,16 +117,46 @@ function resolvePositions(
     if (!expanded[g.id]) continue;
     const kids = children.filter((c) => c.parent === g.id);
     const p = out[g.id];
-    const base = Math.atan2((p.y - out.focus.y) * h, (p.x - out.focus.x) * w);
-    // Chips are wide (~100px) and short (~34px): spreading sideways needs more room than stacking.
-    const chord = Math.abs(Math.sin(base)) * 104 + Math.abs(Math.cos(base)) * 40;
-    const step = Math.min(1.1, chord / r);
+    const gx = p.x * w;
+    const gy = p.y * h;
+    const away = Math.atan2(gy - out.focus.y * h, gx - out.focus.x * w);
+    // Chips must stay inside the canvas and off the center bubble and the other goals.
+    const fx = out.focus.x * w;
+    const fy = out.focus.y * h;
+    const others = goals.filter((o) => o.id !== g.id).map((o) => ({ x: out[o.id].x * w, y: out[o.id].y * h }));
+    const fits = (q: XY) =>
+      q.x > 62 && q.x < w - 62 && q.y > 22 && q.y < h - 22 &&
+      Math.hypot(q.x - fx, q.y - fy) > 120 &&
+      others.every((o) => Math.abs(q.x - o.x) > 110 || Math.abs(q.y - o.y) > 40);
+    const fan = (base: number, dist: number) => {
+      // Chips are wide (~100px) and short (~34px): spreading sideways needs more room than stacking.
+      const chord = Math.abs(Math.sin(base)) * 104 + Math.abs(Math.cos(base)) * 40;
+      const step = Math.min(1.1, chord / dist);
+      return kids.map((_, i) => {
+        const a = base + (i - (kids.length - 1) / 2) * step;
+        return { x: gx + Math.cos(a) * dist, y: gy + Math.sin(a) * dist };
+      });
+    };
+    // Try pointing away from the center first, then rotate (and finally reach further)
+    // until every chip is inside the canvas; clamping instead would pile chips on the edge.
+    // Pick the first fan where every chip fits; otherwise the one with the fewest misfits
+    // (clamping to the edge instead would pile chips on top of each other).
+    let placed: XY[] = fan(away, r);
+    let bestBad = Infinity;
+    search: for (const dist of [r, r * 0.85, r * 1.3]) {
+      for (const t of [0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.6, -1.6, 2.2, -2.2, Math.PI]) {
+        const cand = fan(away + t, dist);
+        const bad = cand.filter((q) => !fits(q)).length;
+        if (bad < bestBad) {
+          bestBad = bad;
+          placed = cand;
+        }
+        if (bad === 0) break search;
+      }
+    }
+    placed = placed.map((q) => ({ x: clamp(q.x, 62, w - 62), y: clamp(q.y, 22, h - 22) }));
     kids.forEach((c, i) => {
-      const a = base + (i - (kids.length - 1) / 2) * step;
-      out[c.id] = pos[c.id] ?? {
-        x: clamp(p.x + (Math.cos(a) * r) / w, 60 / w, 1 - 60 / w),
-        y: clamp(p.y + (Math.sin(a) * r) / h, 24 / h, 1 - 24 / h),
-      };
+      out[c.id] = pos[c.id] ?? { x: placed[i].x / w, y: placed[i].y / h };
     });
   }
   return out;
@@ -141,7 +174,7 @@ export function Maps() {
 }
 
 function Canvas() {
-  const { goals, children, pos, expanded, selected, toggle, select, setPos } = useMaps();
+  const { goals, children, pos, expanded: storedExpanded, selected, toggle, select, setPos } = useMaps();
   const ref = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 600, h: 500 });
   const [live, setLive] = useState<Record<string, XY>>({});
@@ -155,6 +188,12 @@ function Canvas() {
     return () => ro.disconnect();
   }, []);
 
+  // Narrow canvas (phones): only the selected goal shows its branches, so chips never pile up.
+  const narrow = size.w < 640;
+  const expanded = useMemo(
+    () => (narrow ? { [selected]: !!storedExpanded[selected] } : storedExpanded),
+    [narrow, selected, storedExpanded],
+  );
   const base = useMemo(() => resolvePositions(goals, children, expanded, pos, size), [goals, children, expanded, pos, size]);
   const px = (id: string): XY => {
     const p = base[id];
@@ -186,7 +225,7 @@ function Canvas() {
     <Card title="2027 mind map" icon={Network} meta="tap a goal, drag to rearrange" className="lg:col-span-9">
       <div
         ref={ref}
-        className="relative h-[min(78vh,760px)] min-h-[460px] w-full flex-1 overflow-hidden rounded-2xl border border-line bg-black/20"
+        className="relative h-[600px] min-h-[460px] lg:h-[calc(100vh-196px)] w-full overflow-hidden rounded-2xl border border-line bg-black/20"
         style={{ touchAction: "pan-y" }}
       >
         <svg className="pointer-events-none absolute inset-0" width={size.w} height={size.h}>
