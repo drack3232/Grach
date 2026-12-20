@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { motion } from "framer-motion";
 import { CalendarDays, Compass, Plus, Target, Trash2 } from "lucide-react";
 import { create } from "zustand";
@@ -229,9 +229,9 @@ function LifeWheel() {
 
 /* ---------- Year in days ---------- */
 
-const CELL = 14;
+const MIN_CELL = 9;
+const MAX_CELL = 22;
 const GAP = 3;
-const STEP = CELL + GAP;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 function YearInDays() {
@@ -240,6 +240,21 @@ function YearInDays() {
   const todayKey = keyOf(new Date());
   const offset = (START.getDay() + 6) % 7;
   const cols = Math.ceil((365 + offset) / 7);
+
+  // Stretch the grid to the card width; below MIN_CELL it scrolls sideways.
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const [CELL, setCell] = useState(14);
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el) return;
+    const fit = () =>
+      setCell(Math.max(MIN_CELL, Math.min(MAX_CELL, Math.floor((el.clientWidth - (cols - 1) * GAP) / cols))));
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    fit();
+    return () => ro.disconnect();
+  }, [cols]);
+  const STEP = CELL + GAP;
 
   const days = useMemo(
     () =>
@@ -260,8 +275,8 @@ function YearInDays() {
 
   return (
     <Card title="Year in days" icon={CalendarDays} meta={`${marked} marked`} className="lg:col-span-12">
-      <div className="overflow-x-auto pb-2">
-        <div className="relative" style={{ width: cols * STEP, minWidth: cols * STEP }}>
+      <div ref={wrapRef} className="overflow-x-auto pb-2">
+        <div className="relative" style={{ width: cols * STEP - GAP, minWidth: cols * STEP - GAP }}>
           <div className="relative mb-2 h-3">
             {monthCols.map(({ m, col }) => (
               <span key={m} className="meta absolute" style={{ left: col * STEP }}>

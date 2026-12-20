@@ -93,21 +93,35 @@ function goalDefault(i: number, n: number): XY {
   return { x: 0.5 + Math.cos(a) * 0.3, y: 0.5 + Math.sin(a) * 0.3 };
 }
 
-function resolvePositions(goals: Goal[], children: Child[], expanded: Record<string, boolean>, pos: Record<string, XY>) {
+function resolvePositions(
+  goals: Goal[],
+  children: Child[],
+  expanded: Record<string, boolean>,
+  pos: Record<string, XY>,
+  size: { w: number; h: number },
+) {
   const out: Record<string, XY> = { focus: pos.focus ?? { x: 0.5, y: 0.5 } };
   goals.forEach((g, i) => {
     out[g.id] = pos[g.id] ?? goalDefault(i, goals.length);
   });
+  // Branches are laid out in pixels so chips never overlap, whatever the canvas size.
+  const w = Math.max(1, size.w);
+  const h = Math.max(1, size.h);
+  const r = clamp(Math.min(w, h) * 0.2, 80, 140);
   for (const g of goals) {
     if (!expanded[g.id]) continue;
     const kids = children.filter((c) => c.parent === g.id);
     const p = out[g.id];
-    const base = Math.atan2(p.y - out.focus.y, p.x - out.focus.x);
+    const base = Math.atan2((p.y - out.focus.y) * h, (p.x - out.focus.x) * w);
+    // Chips are wide (~100px) and short (~34px): spreading sideways needs more room than stacking.
+    const chord = Math.abs(Math.sin(base)) * 104 + Math.abs(Math.cos(base)) * 40;
+    const step = Math.min(1.1, chord / r);
     kids.forEach((c, i) => {
-      const a = base + (i - (kids.length - 1) / 2) * 0.55;
-      const d = 0.2;
-      out[c.id] =
-        pos[c.id] ?? { x: clamp(p.x + Math.cos(a) * d, 0.08, 0.92), y: clamp(p.y + Math.sin(a) * d * 1.1, 0.07, 0.93) };
+      const a = base + (i - (kids.length - 1) / 2) * step;
+      out[c.id] = pos[c.id] ?? {
+        x: clamp(p.x + (Math.cos(a) * r) / w, 60 / w, 1 - 60 / w),
+        y: clamp(p.y + (Math.sin(a) * r) / h, 24 / h, 1 - 24 / h),
+      };
     });
   }
   return out;
@@ -139,7 +153,7 @@ function Canvas() {
     return () => ro.disconnect();
   }, []);
 
-  const base = useMemo(() => resolvePositions(goals, children, expanded, pos), [goals, children, expanded, pos]);
+  const base = useMemo(() => resolvePositions(goals, children, expanded, pos, size), [goals, children, expanded, pos, size]);
   const px = (id: string): XY => {
     const p = base[id];
     const l = live[id];
@@ -170,7 +184,7 @@ function Canvas() {
     <Card title="2027 mind map" icon={Network} meta="tap a goal, drag to rearrange" className="lg:col-span-9">
       <div
         ref={ref}
-        className="relative min-h-[520px] w-full flex-1 overflow-hidden rounded-2xl border border-line bg-black/20 lg:min-h-[70vh]"
+        className="relative h-[min(78vh,760px)] min-h-[460px] w-full flex-1 overflow-hidden rounded-2xl border border-line bg-black/20"
         style={{ touchAction: "pan-y" }}
       >
         <svg className="pointer-events-none absolute inset-0" width={size.w} height={size.h}>

@@ -10,7 +10,7 @@ const DAYS = ["M", "T", "W", "T", "F", "S", "S"];
 
 export function Today() {
   return (
-    <main className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-12">
+    <main className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-12">
       <Hero />
       <ClearYourHead />
       <TodaysPlan />
@@ -44,7 +44,7 @@ function Hero() {
   const next = plan.find((p) => !p.done);
 
   return (
-    <section className="card lg:col-span-5">
+    <section className="card xl:col-span-5">
       <div className="flex items-start justify-between gap-4">
         <div>
           <div className="num text-[72px] text-text">
@@ -116,7 +116,7 @@ function ClearYourHead() {
     setText("");
   };
   return (
-    <Card title="Clear your head" icon={Brain} meta="one thought per line" className="lg:col-span-7">
+    <Card title="Clear your head" icon={Brain} meta="one thought per line" className="xl:col-span-7">
       <form onSubmit={submit}>
         <input
           className="input"
@@ -159,7 +159,7 @@ function TodaysPlan() {
   const done = plan.filter((p) => p.done).length;
   const parts = (["morning", "evening"] as const).map((part) => [part, plan.filter((p) => p.part === part)] as const);
   return (
-    <Card title="Today's plan" icon={Sun} meta={`${done} of ${plan.length}`} className="md:row-span-2 lg:col-span-4">
+    <Card title="Today's plan" icon={Sun} meta={`${done} of ${plan.length}`} className="md:row-span-2 xl:col-span-4">
       <div className="flex-1 space-y-4">
         {parts.map(([part, items]) => (
           <div key={part}>
@@ -199,7 +199,7 @@ function TodaysPlan() {
 function Water() {
   const { water, waterGoal, setWater } = useStore();
   return (
-    <Card title="Water" icon={Droplet} className="lg:col-span-2">
+    <Card title="Water" icon={Droplet} className="xl:col-span-2">
       <div className="flex items-end gap-3">
         <div className="relative h-24 w-14 overflow-hidden rounded-b-xl rounded-t-sm border border-line-strong bg-white/3">
           <motion.div
@@ -245,7 +245,7 @@ function Sleep() {
   const t = todayIdx();
   const avg = sleep.reduce((a, b) => a + b, 0) / sleep.length;
   return (
-    <Card title="Sleep" icon={Moon} meta={`7 night avg ${avg.toFixed(1)}h`} className="lg:col-span-3">
+    <Card title="Sleep" icon={Moon} meta={`7 night avg ${avg.toFixed(1)}h`} className="xl:col-span-3">
       <div className="flex items-start justify-between">
         <div className="num text-5xl">
           {sleep[t]}
@@ -280,7 +280,7 @@ function Sleep() {
 function Move() {
   const { moveMin, moveGoal, addMove } = useStore();
   return (
-    <Card title="Move" icon={Activity} meta={`goal ${moveGoal} min`} className="lg:col-span-3">
+    <Card title="Move" icon={Activity} meta={`goal ${moveGoal} min`} className="xl:col-span-3">
       <div className="flex items-center gap-4">
         <Ring pct={moveMin / moveGoal} size={84}>
           <div>
@@ -306,7 +306,7 @@ function Habits() {
   const t = todayIdx();
   const done = habits.filter((h) => h.week[t]).length;
   return (
-    <Card title="Habits" icon={Repeat} meta={`${done}/${habits.length} today`} className="lg:col-span-3">
+    <Card title="Habits" icon={Repeat} meta={`${done}/${habits.length} today`} className="xl:col-span-3">
       <ul className="space-y-3">
         {habits.map((h) => (
           <li key={h.id} className="flex items-center gap-3">
@@ -330,7 +330,7 @@ function Reading() {
   const { reading, addPages } = useStore();
   const left = Math.max(0, reading.goal - reading.pages);
   return (
-    <Card title="Reading" icon={BookOpen} meta="today" className="lg:col-span-2">
+    <Card title="Reading" icon={BookOpen} meta="today" className="xl:col-span-2">
       <p className="text-[13px]">{reading.book}</p>
       <div className="mt-3 flex items-baseline gap-2">
         <span className="num text-5xl">{reading.pages}</span>
@@ -342,7 +342,7 @@ function Reading() {
       <p className="meta mt-2">
         {left} to go · {reading.week} this week
       </p>
-      <div className="mt-3 flex gap-1.5">
+      <div className="mt-3 flex flex-wrap gap-1.5">
         <button className="pill-btn px-2 py-1" onClick={() => addPages(-5)}>-5</button>
         <button className="pill-btn px-2 py-1" onClick={() => addPages(-1)}>-1</button>
         <button className="pill-btn primary px-2 py-1" onClick={() => addPages(1)}>+1</button>
@@ -360,7 +360,7 @@ const ENERGY = ["Empty", "Low", "Steady", "High", "Full"];
 function CheckIn() {
   const { mood, energy, setMood, setEnergy } = useStore();
   return (
-    <Card title="Check-in" icon={HeartPulse} className="lg:col-span-3">
+    <Card title="Check-in" icon={HeartPulse} className="xl:col-span-3">
       <Scale title="Mood" options={MOODS} value={mood} onPick={setMood} />
       <div className="h-3" />
       <Scale title="Energy" options={ENERGY} value={energy} onPick={setEnergy} />
@@ -404,7 +404,7 @@ function TheList() {
   const [text, setText] = useState("");
   const open = list.filter((l) => !l.done).length;
   return (
-    <Card title="The list" icon={ListTodo} meta={`${open} open`} className="lg:col-span-4">
+    <Card title="The list" icon={ListTodo} meta={`${open} open`} className="xl:col-span-4">
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -431,7 +431,7 @@ function TheList() {
 function Streaks() {
   const streaks = useStore((s) => s.streaks);
   return (
-    <Card title="Streaks" icon={Flame} className="lg:col-span-4">
+    <Card title="Streaks" icon={Flame} className="xl:col-span-4">
       <ul className="space-y-4">
         {streaks.map((s) => (
           <li key={s.id} className="flex items-center gap-3">
@@ -461,7 +461,7 @@ function OneLine() {
   const { journal, writeJournal } = useStore();
   const [text, setText] = useState("");
   return (
-    <Card title="One line a day" icon={PenLine} className="lg:col-span-4">
+    <Card title="One line a day" icon={PenLine} className="xl:col-span-4">
       <form
         onSubmit={(e) => {
           e.preventDefault();

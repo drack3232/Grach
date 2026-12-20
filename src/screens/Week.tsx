@@ -402,7 +402,7 @@ function Calendar({
   return (
     <section className="card overflow-hidden p-0 lg:col-span-9">
       <div ref={scroller} className="max-h-[72vh] overflow-auto">
-        <div className="min-w-[760px]">
+        <div className="min-w-[680px]">
           {/* Day headers */}
           <div className="sticky top-0 z-20 grid grid-cols-[52px_repeat(7,1fr)] border-b border-line bg-ink-900/90 backdrop-blur-md">
             <div />
