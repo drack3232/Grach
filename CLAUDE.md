@@ -1,0 +1,29 @@
+# Grach: "Not Another Planner"
+
+Cross-platform planner. The UI must match the reference video 1:1 (dark glass dashboard).
+
+## Stack
+- React 19 + TypeScript + Vite, Tailwind CSS v4 (tokens in `src/styles.css` `@theme`)
+- Framer Motion for animation, lucide-react icons, Zustand (persisted to localStorage for now)
+- Tauri 2 wraps it for Windows, macOS, Linux, iOS and Android (`src-tauri/`)
+
+## Commands
+- `npm run dev` web only, `npm run tauri dev` desktop window
+- `npm run build` type check + production build
+- Mobile: `npm run tauri android init` / `npm run tauri ios init`, then `... android dev` / `... ios dev`
+
+## Style rules
+- Background near-black navy `ink-950` with soft periwinkle radial glows
+- Every block is a `.card`: dark gradient, 1px `line` border, radius 22px, inner top highlight
+- Card header: small icon tile + `.label` (mono, uppercase, letter-spaced), meta text right in `.meta`
+- Big numbers use `.num` (Bebas Neue, condensed), with the unit smaller and `text-muted` ("3/8", "4.5h")
+- Accent `#7b86f0` for progress, active state and primary buttons, with `shadow-glow`
+- Active nav pill is cream `#f2e2a0` with dark text
+- Body text Inter, 13px; secondary text JetBrains Mono 10px
+
+## Screens (from the video)
+- Today: done (`src/screens/Today.tsx`)
+- Week: calendar columns per day, plan blocks draggable between days/times (use dnd-kit)
+- 2027: Life wheel radar (Body, Mind, Work, Money, Love, Family, Fun, Growth) with sliders; year grid of 365 day squares
+- Maps: mind map, glowing center bubble "2027 Focus" with 5 goal bubbles (Gym, Business, Travel, Marriage, Finance), click to expand branches
+- Notes, Me: not shown in detail yet
