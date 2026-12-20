@@ -24,7 +24,7 @@ Cross-platform planner. The UI must match the reference video 1:1 (dark glass da
 ## Screens (from the video)
 - Today: done (`src/screens/Today.tsx`)
 - Week: done (`src/screens/Week.tsx`): 7 day columns 6am-midnight, dnd-kit drag between days/times (15 min snap), bottom-edge resize, click = done, quick add ("gym wed 7am 1h"), Unscheduled inbox
-- 2027: done (`src/screens/Year.tsx`): countdown hero, goals list, Life wheel radar with 8 sliders, 365-day year grid (click cycles good/great); own store `grach-year`
-- Maps: done (`src/screens/Maps.tsx`): glowing "2027 Focus" center, 5 goal bubbles, click expands branches, drag to rearrange, side card adds/deletes nodes; own store `grach-maps`
+- Year (tab label = selected year): done (`src/screens/Year.tsx`): year switcher ‹ year › (global `useSettings().year` in `src/state/settings.ts`, store `grach-settings`), countdown hero, goals, Life wheel radar with 8 sliders, day grid (leap years handled); all data kept per year, old data migrated to 2027
+- Maps: done (`src/screens/Maps.tsx`): per-year tree of nodes; clicking any node animates it into the center and its children become the new ring; breadcrumbs, Back button and Esc go up; side card adds/deletes nodes at the current level
 - Notes: done (`src/screens/Notes.tsx`): searchable list with #tag filters and pins, autosaving editor; own store `grach-notes`
 - Me: done (`src/screens/Me.tsx`): profile, weekly stats from the main store, goals, settings (export/reset data), about; own store `grach-me`
