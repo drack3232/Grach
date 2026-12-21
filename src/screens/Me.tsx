@@ -25,7 +25,7 @@ const useMe = create<Me>()(
   persist(
     (set) => ({
       name: "You",
-      motto: "Not another planner.",
+      motto: "Plan the year you want.",
       joined: Date.now(),
       waterGoal: 8,
       moveGoal: 30,
@@ -306,7 +306,7 @@ function platformName(ua: string) {
 function About() {
   const platform = platformName(typeof navigator === "undefined" ? "" : navigator.userAgent);
   const rows: [string, string, LucideIcon][] = [
-    ["App", "Not another planner", User],
+    ["App", "Grach", User],
     ["Version", "0.1.0", Info],
     ["Platform", platform, Moon],
   ];

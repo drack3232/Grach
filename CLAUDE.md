@@ -1,4 +1,4 @@
-# Grach: "Not Another Planner"
+# Grach
 
 Cross-platform planner. The UI must match the reference video 1:1 (dark glass dashboard).
 

@@ -20,7 +20,7 @@ export function TopBar({ tab, onTab }: { tab: Tab; onTab: (t: Tab) => void }) {
         <span className="grid size-7 place-items-center rounded-lg bg-accent/20 text-accent-soft">
           <Sparkles size={15} />
         </span>
-        <span className="label text-[12px]">Not another planner</span>
+        <span className="label text-[12px]">Grach</span>
       </div>
       <nav className="flex gap-1 overflow-x-auto rounded-full border border-line bg-black/30 p-1">
         {TABS.map(({ id, label, icon: Icon }) => {
