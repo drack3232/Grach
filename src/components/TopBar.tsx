@@ -1,3 +1,4 @@
+import { useSettings } from "../state/settings";
 import { CalendarDays, CalendarRange, Network, NotebookPen, Sun, User, Sparkles } from "lucide-react";
 
 export type Tab = "today" | "week" | "year" | "maps" | "notes" | "me";
@@ -5,20 +6,21 @@ export type Tab = "today" | "week" | "year" | "maps" | "notes" | "me";
 const TABS: { id: Tab; label: string; icon: typeof Sun }[] = [
   { id: "today", label: "Today", icon: Sun },
   { id: "week", label: "Week", icon: CalendarDays },
-  { id: "year", label: "2027", icon: CalendarRange },
+  { id: "year", label: "year", icon: CalendarRange },
   { id: "maps", label: "Maps", icon: Network },
   { id: "notes", label: "Notes", icon: NotebookPen },
   { id: "me", label: "Me", icon: User },
 ];
 
 export function TopBar({ tab, onTab }: { tab: Tab; onTab: (t: Tab) => void }) {
+  const year = useSettings((s) => s.year);
   return (
     <header className="flex flex-wrap items-center justify-between gap-3">
       <div className="flex items-center gap-2">
         <span className="grid size-7 place-items-center rounded-lg bg-accent/20 text-accent-soft">
           <Sparkles size={15} />
         </span>
-        <span className="label text-[12px]">Not another planner</span>
+        <span className="label text-[12px]">Grach</span>
       </div>
       <nav className="flex gap-1 overflow-x-auto rounded-full border border-line bg-black/30 p-1">
         {TABS.map(({ id, label, icon: Icon }) => {
@@ -34,7 +36,7 @@ export function TopBar({ tab, onTab }: { tab: Tab; onTab: (t: Tab) => void }) {
               }`}
             >
               <Icon size={13} />
-              {label}
+              {id === "year" ? String(year) : label}
             </button>
           );
         })}
