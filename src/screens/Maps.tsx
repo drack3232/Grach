@@ -133,7 +133,13 @@ function layout(
   const h = Math.max(1, size.h);
   const center = { x: 0.5, y: 0.5 };
   const out: Record<string, XY> = {};
-  ring.forEach((g, i) => (out[g.id] = pos[g.id] ?? ringDefault(i, ring.length, w, h)));
+  // Keep whole pills inside the canvas, also for spots saved in a wider window.
+  const mx = Math.min(0.5, 58 / w);
+  const my = Math.min(0.5, 26 / h);
+  ring.forEach((g, i) => {
+    const p = pos[g.id] ?? ringDefault(i, ring.length, w, h);
+    out[g.id] = { x: clamp(p.x, mx, 1 - mx), y: clamp(p.y, my, 1 - my) };
+  });
 
   const r = clamp(Math.min(w, h) * 0.2, 80, 140);
   const cx = center.x * w;
@@ -437,6 +443,11 @@ function Bubble({
   const x = useMotionValue(0);
   const y = useMotionValue(0);
   const moved = useRef(false);
+  // After a drop the bubble is already where the user left it: snap left/top instead of springing.
+  const dropped = useRef(false);
+  useEffect(() => {
+    dropped.current = false;
+  }, [at.x, at.y]);
   const spring = { type: "spring" as const, stiffness: 220, damping: 26 };
 
   const shape =
@@ -454,7 +465,7 @@ function Bubble({
       style={{ zIndex: kind === "chip" ? 3 : kind === "ring" ? 4 : 2 }}
       initial={{ left: (from ?? at).x, top: (from ?? at).y }}
       animate={{ left: at.x, top: at.y }}
-      transition={spring}
+      transition={dropped.current ? { duration: 0 } : spring}
     >
       <motion.div
         initial={{ opacity: 0, scale: from ? 0.3 : 0.6 }}
@@ -471,6 +482,7 @@ function Bubble({
           onDragStart={() => (moved.current = true)}
           onDrag={() => onDrag(x.get(), y.get())}
           onDragEnd={() => {
+            dropped.current = true;
             onEnd(id, x.get(), y.get());
             x.set(0);
             y.set(0);
