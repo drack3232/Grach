@@ -65,6 +65,16 @@ const canonicalOf = (raw: string | null) => {
   }
 };
 
+/** Supabase errors are plain objects, not Error instances. */
+function errorText(e: unknown): string {
+  if (e && typeof e === "object") {
+    const o = e as { message?: string; code?: string };
+    if (o.code === "PGRST205" || o.code === "42P01") return "Cloud table is missing: run supabase/schema.sql in Supabase.";
+    if (o.message) return o.message;
+  }
+  return String(e);
+}
+
 /* ---------- pull / push ---------- */
 
 let pushTimer: ReturnType<typeof setTimeout> | undefined;
@@ -143,7 +153,7 @@ export async function syncNow() {
     await push();
     useSync.setState({ status: "synced", lastSync: Date.now() });
   } catch (e) {
-    useSync.setState({ status: "error", error: e instanceof Error ? e.message : String(e) });
+    useSync.setState({ status: "error", error: errorText(e) });
   } finally {
     busy = false;
   }
@@ -155,7 +165,7 @@ function schedulePush() {
     if (!useSync.getState().session || busy) return;
     push()
       .then(() => useSync.setState({ status: "synced", lastSync: Date.now(), error: null }))
-      .catch((e) => useSync.setState({ status: "error", error: e instanceof Error ? e.message : String(e) }));
+      .catch((e) => useSync.setState({ status: "error", error: errorText(e) }));
   }, 1500);
 }
 
