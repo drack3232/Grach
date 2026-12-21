@@ -66,7 +66,7 @@ const canonicalOf = (raw: string | null) => {
 };
 
 /** Supabase errors are plain objects, not Error instances. */
-function errorText(e: unknown): string {
+export function errorText(e: unknown): string {
   if (e && typeof e === "object") {
     const o = e as { message?: string; code?: string };
     if (o.code === "PGRST205" || o.code === "42P01") return "Cloud table is missing: run supabase/schema.sql in Supabase.";

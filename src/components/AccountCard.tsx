@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Cloud, CloudOff, LogOut, RefreshCw } from "lucide-react";
 import { Card } from "./Card";
-import { signIn, signOut, signUp, syncNow, useSync } from "../sync/sync";
+import { errorText, signIn, signOut, signUp, syncNow, useSync } from "../sync/sync";
 
 const STATUS: Record<string, string> = {
   local: "this device only",
@@ -31,7 +31,7 @@ export function AccountCard({ className = "" }: { className?: string }) {
       }
       setPassword("");
     } catch (err) {
-      setMsg(err instanceof Error ? err.message : String(err));
+      setMsg(errorText(err));
     } finally {
       setBusy(false);
     }
