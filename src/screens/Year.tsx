@@ -5,6 +5,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { Card, CheckCircle } from "../components/Card";
 import { useSettings } from "../state/settings";
+import { registerPersist } from "../sync/registry";
 
 /* ---------- store ---------- */
 
@@ -88,6 +89,7 @@ const useYear = create<YearState>()(
     },
   ),
 );
+registerPersist(useYear);
 
 /* ---------- screen ---------- */
 

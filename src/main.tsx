@@ -6,6 +6,9 @@ import "@fontsource/jetbrains-mono/700.css";
 import "@fontsource-variable/inter";
 import "./styles.css";
 import App from "./App";
+import { startSync } from "./sync/sync";
+
+startSync();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

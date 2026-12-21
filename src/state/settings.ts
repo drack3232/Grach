@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { registerPersist } from "../sync/registry";
 
 /** The year the 2027 / Maps screens are planning for. Default: the coming year. */
 export const DEFAULT_YEAR = 2027;
@@ -20,3 +21,4 @@ export const useSettings = create<Settings>()(
     { name: "grach-settings" },
   ),
 );
+registerPersist(useSettings);

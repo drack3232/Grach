@@ -5,6 +5,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { Card } from "../components/Card";
 import { useSettings } from "../state/settings";
+import { registerPersist } from "../sync/registry";
 
 /* ---------- store: one tree per year ---------- */
 
@@ -110,6 +111,7 @@ const useMaps = create<MapsState>()(
     },
   ),
 );
+registerPersist(useMaps);
 
 /* ---------- layout ---------- */
 
