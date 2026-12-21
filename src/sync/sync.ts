@@ -51,7 +51,9 @@ async function pull() {
     const remote = JSON.stringify(row.data);
     const remoteAt = Date.parse(row.updated_at);
     const local = localStorage.getItem(row.key);
-    const localDirty = local !== null && local !== meta[row.key]?.value;
+    // A store this device never synced (e.g. fresh install with demo data) never overrides the cloud.
+    const neverSynced = !meta[row.key];
+    const localDirty = !neverSynced && local !== null && local !== meta[row.key]?.value;
     if (local === remote) {
       meta[row.key] = { value: remote, at: remoteAt };
     } else if (!localDirty) {
