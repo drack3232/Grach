@@ -8,6 +8,8 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { Card } from "../components/Card";
 import { useStore } from "../state/store";
+import { registerPersist } from "../sync/registry";
+import { AccountCard } from "../components/AccountCard";
 
 type Me = {
   name: string;
@@ -37,6 +39,7 @@ const useMe = create<Me>()(
     { name: "grach-me" },
   ),
 );
+registerPersist(useMe);
 
 const initials = (name: string) => {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -49,6 +52,7 @@ export function Me() {
     <main className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-12">
       <Hero />
       <ThisWeek />
+      <AccountCard className="lg:col-span-4" />
       <Goals />
       <SettingsCard />
       <About />
@@ -311,7 +315,7 @@ function About() {
     ["Platform", platform, Moon],
   ];
   return (
-    <Card title="About" icon={Info} className="md:col-span-2 lg:col-span-4">
+    <Card title="About" icon={Info} className="md:col-span-2 lg:col-span-12">
       <ul className="divide-y divide-line">
         {rows.map(([k, v, Icon]) => (
           <li key={k} className="flex items-center justify-between py-2.5">

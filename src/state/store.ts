@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { registerPersist } from "../sync/registry";
 
 export type PlanItem = { id: string; time: string; title: string; note?: string; part: "morning" | "evening"; done: boolean };
 export type Habit = { id: string; title: string; week: boolean[] };
@@ -177,5 +178,6 @@ export const useStore = create<State>()(
     { name: "grach-planner" },
   ),
 );
+registerPersist(useStore);
 
 export { todayIdx };

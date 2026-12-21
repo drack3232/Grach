@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { ArrowLeft, FileText, NotebookPen, Pin, PinOff, Plus, Search, Trash2 } from "lucide-react";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { registerPersist } from "../sync/registry";
 
 type Note = { id: string; title: string; body: string; pinned: boolean; updated: number };
 
@@ -57,6 +58,7 @@ const useNotes = create<NotesState>()(
     { name: "grach-notes" },
   ),
 );
+registerPersist(useNotes);
 
 const TAG_RE = /#([\p{L}\p{N}_-]+)/gu;
 const tagsOf = (n: Note) => Array.from(new Set(Array.from(`${n.title}\n${n.body}`.matchAll(TAG_RE), (m) => m[1].toLowerCase())));
