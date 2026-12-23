@@ -7,7 +7,7 @@ import type { LucideIcon } from "lucide-react";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { Card } from "../components/Card";
-import { useStore } from "../state/store";
+import { dayOf, localIso, useStore, weekStart } from "../state/store";
 import { registerPersist } from "../sync/registry";
 import { AccountCard } from "../components/AccountCard";
 
@@ -124,22 +124,31 @@ function Stat({ value, unit, label }: { value: string; unit?: string; label: str
 }
 
 function ThisWeek() {
-  const sleep = useStore((s) => s.sleep);
+  const days = useStore((s) => s.days);
   const habits = useStore((s) => s.habits);
-  const plan = useStore((s) => s.plan);
   const week = useStore((s) => s.week);
-  const water = useStore((s) => s.water);
   const waterGoal = useStore((s) => s.waterGoal);
+  const water = dayOf(days, localIso(new Date())).water;
 
   const stats = useMemo(() => {
-    const avgSleep = sleep.length ? sleep.reduce((a, b) => a + b, 0) / sleep.length : 0;
-    const total = habits.length * 7;
-    const doneH = habits.reduce((a, h) => a + h.week.filter(Boolean).length, 0);
+    const mon = weekStart();
+    const dates = Array.from({ length: 7 }, (_, i) => {
+      const d = new Date(mon);
+      d.setDate(d.getDate() + i);
+      return localIso(d);
+    });
+    const logs = dates.map((d) => dayOf(days, d));
+    const slept = logs.map((l) => l.sleep).filter((v): v is number => v !== null);
+    const avgSleep = slept.length ? slept.reduce((a, b) => a + b, 0) / slept.length : 0;
+    const elapsed = Math.max(1, ((new Date().getDay() + 6) % 7) + 1);
+    const total = habits.length * elapsed;
+    const doneH = logs.reduce((a, l) => a + habits.filter((h) => l.habits[h.id]).length, 0);
     const habitPct = total ? Math.round((doneH / total) * 100) : 0;
-    const planned = week.filter((b) => b.date !== null).reduce((a, b) => a + b.dur, 0) / 60;
-    const tasks = plan.filter((p) => p.done).length + week.filter((b) => b.done).length;
+    const inWeek = week.filter((b) => b.date !== null && dates.includes(b.date));
+    const planned = inWeek.reduce((a, b) => a + b.dur, 0) / 60;
+    const tasks = inWeek.filter((b) => b.done).length + logs.reduce((a, l) => a + l.todos.filter((t) => t.done).length, 0);
     return { avgSleep, habitPct, planned, tasks };
-  }, [sleep, habits, plan, week]);
+  }, [days, habits, week]);
 
   return (
     <Card title="This week" icon={TrendingUp} meta={`water ${water}/${waterGoal}`} className="md:col-span-2 lg:col-span-5">
@@ -181,9 +190,10 @@ function Stepper({
 }
 
 function Goals() {
-  const waterGoal = useMe((s) => s.waterGoal);
-  const moveGoal = useMe((s) => s.moveGoal);
-  const set = useMe((s) => s.set);
+  // The daily goals Today uses live in the main planner store.
+  const waterGoal = useStore((s) => s.waterGoal);
+  const moveGoal = useStore((s) => s.moveGoal);
+  const set = (p: { waterGoal?: number; moveGoal?: number }) => useStore.setState(p);
   return (
     <Card title="Goals" icon={Target} meta="daily" className="lg:col-span-4">
       <div className="flex flex-col gap-3">

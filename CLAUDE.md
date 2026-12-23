@@ -22,7 +22,7 @@ Cross-platform planner. The UI must match the reference video 1:1 (dark glass da
 - Body text Inter, 13px; secondary text JetBrains Mono 10px
 
 ## Screens (from the video)
-- Today: done (`src/screens/Today.tsx`)
+- Today: done (`src/screens/Today.tsx`): shows one day (default = real today, rolls over at midnight/on focus; ‹ › / date picker to plan any day). Per-day data in `days[YYYY-MM-DD]` (water, sleep, move, pages, mood, energy, habits, anytime todos, one line); timed plan items are Week blocks for that date (`addPlan` parses "gym 7am 1h"). Store `grach-planner` v1 migrates the old single-day fields
 - Week: done (`src/screens/Week.tsx`): 7 day columns 6am-midnight, dnd-kit drag between days/times (15 min snap), bottom-edge resize, click = done, quick add ("gym wed 7am 1h"), Unscheduled inbox
 - Year (tab label = selected year): done (`src/screens/Year.tsx`): year switcher ‹ year › (global `useSettings().year` in `src/state/settings.ts`, store `grach-settings`), countdown hero, goals, Life wheel radar with 8 sliders, day grid (leap years handled); all data kept per year, old data migrated to 2027
 - Maps: done (`src/screens/Maps.tsx`): per-year tree of nodes; clicking any node animates it into the center and its children become the new ring; breadcrumbs, Back button and Esc go up; side card adds/deletes nodes at the current level

@@ -2,11 +2,8 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { registerPersist } from "../sync/registry";
 
-export type PlanItem = { id: string; time: string; title: string; note?: string; part: "morning" | "evening"; done: boolean };
-export type Habit = { id: string; title: string; week: boolean[] };
 export type ListItem = { id: string; title: string; done: boolean };
 export type Streak = { id: string; title: string; days: number; goal: number };
-export type Entry = { date: string; text: string };
 /** A block on the Week calendar. `date` null = unscheduled (inbox). `start`/`dur` in minutes. */
 export type WeekBlock = {
   id: string;
@@ -52,21 +49,34 @@ const seedWeek = (): WeekBlock[] => {
   ];
 };
 
-type State = {
+/** Everything that belongs to one calendar day. */
+export type DayLog = {
   water: number;
-  waterGoal: number;
-  sleep: number[]; // hours, last 7 days (Mon..Sun), last = today
-  moveMin: number;
-  moveGoal: number;
-  reading: { book: string; pages: number; goal: number; week: number };
+  sleep: number | null; // hours slept the night before
+  move: number; // minutes
+  pages: number;
   mood: number | null;
   energy: number | null;
+  habits: Record<string, boolean>; // habit id -> done
+  todos: { id: string; title: string; done: boolean }[]; // plan items with no time
+  line: string; // one line a day
+};
+
+export const emptyDay = (): DayLog => ({
+  water: 0, sleep: null, move: 0, pages: 0, mood: null, energy: null, habits: {}, todos: [], line: "",
+});
+
+export type Habit = { id: string; title: string };
+
+type State = {
+  days: Record<string, DayLog>; // key: local ISO date
+  waterGoal: number;
+  moveGoal: number;
+  reading: { book: string; goal: number };
   brainDump: string[];
-  plan: PlanItem[];
   habits: Habit[];
   list: ListItem[];
   streaks: Streak[];
-  journal: Entry[];
   week: WeekBlock[];
 
   addBlock: (b: Omit<WeekBlock, "id" | "done">) => void;
@@ -74,110 +84,168 @@ type State = {
   resizeBlock: (id: string, dur: number) => void;
   toggleBlock: (id: string) => void;
   removeBlock: (id: string) => void;
-  setWater: (n: number) => void;
-  setSleep: (h: number) => void;
-  addMove: (n: number) => void;
-  addPages: (n: number) => void;
-  setMood: (n: number) => void;
-  setEnergy: (n: number) => void;
+
+  setWater: (date: string, n: number) => void;
+  setSleep: (date: string, h: number) => void;
+  addMove: (date: string, n: number) => void;
+  addPages: (date: string, n: number) => void;
+  setMood: (date: string, n: number) => void;
+  setEnergy: (date: string, n: number) => void;
+  toggleHabit: (date: string, id: string) => void;
+  writeLine: (date: string, text: string) => void;
+  /** "dentist 4pm 1h" -> timed block on that day; "buy flowers" -> todo for that day. */
+  addPlan: (date: string, text: string) => void;
+  toggleTodo: (date: string, id: string) => void;
+  removeTodo: (date: string, id: string) => void;
+
   dump: (text: string) => void;
   removeDump: (i: number) => void;
-  addPlan: (text: string) => void;
-  togglePlan: (id: string) => void;
-  toggleHabit: (id: string, day: number) => void;
   addListItem: (title: string) => void;
   toggleListItem: (id: string) => void;
-  writeJournal: (text: string) => void;
 };
 
-const todayIdx = () => (new Date().getDay() + 6) % 7;
-const isoDate = () => new Date().toISOString().slice(0, 10);
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
+
+/** Parses "7:30am", "19:00", "4pm" and an optional duration "1h", "45m", "1.5h". */
+export function parseTimed(text: string): { title: string; start: number; dur: number } | null {
+  const t = text.match(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b|\b(\d{1,2}):(\d{2})\b/i);
+  if (!t) return null;
+  let h: number;
+  let m: number;
+  if (t[3]) {
+    h = (parseInt(t[1], 10) % 12) + (t[3].toLowerCase() === "pm" ? 12 : 0);
+    m = t[2] ? parseInt(t[2], 10) : 0;
+  } else {
+    h = parseInt(t[4], 10);
+    m = parseInt(t[5], 10);
+  }
+  if (h > 23 || m > 59) return null;
+  let rest = text.replace(t[0], " ");
+  let dur = 60;
+  const d = rest.match(/\b(\d+(?:\.\d+)?)\s*(h|hr|hrs|hours?|m|min|mins|minutes?)\b/i);
+  if (d) {
+    const v = parseFloat(d[1]);
+    dur = /^h/i.test(d[2]) ? v * 60 : v;
+    rest = rest.replace(d[0], " ");
+  }
+  const title = rest.replace(/\s+/g, " ").trim() || "Untitled";
+  return { title, start: h * 60 + m, dur: clamp(Math.round(dur / 15) * 15, 15, 8 * 60) };
+}
+
+/** Read a day without creating it. */
+export const dayOf = (days: Record<string, DayLog>, date: string): DayLog => days[date] ?? emptyDay();
+
+const today = () => localIso(new Date());
 
 export const useStore = create<State>()(
   persist(
-    (set) => ({
-      water: 3,
-      waterGoal: 8,
-      sleep: [6.5, 7, 7.5, 8, 6, 7, 4.5],
-      moveMin: 0,
-      moveGoal: 30,
-      reading: { book: "Atomic Habits", pages: 5, goal: 20, week: 29 },
-      mood: null,
-      energy: null,
-      brainDump: ["dentist tue 4pm", "gym every mon wed fri 7am", "buy flowers"],
-      plan: [
-        { id: uid(), time: "7:30am", title: "Morning pages", note: "15 min · repeats", part: "morning", done: false },
-        { id: uid(), time: "11:15am", title: "Deep work", note: "2h", part: "morning", done: false },
-        { id: uid(), time: "6pm", title: "Walk", note: "30 min · repeats", part: "evening", done: false },
-        { id: uid(), time: "7:30pm", title: "Dinner with friends", note: "2h", part: "evening", done: false },
-      ],
-      habits: ["Move for 30 minutes", "Read before bed", "Phone down by 10", "Plan tomorrow"].map((title) => ({
-        id: uid(),
-        title,
-        week: Array(7).fill(false),
-      })),
-      list: ["Book the flights", "Renew passport", "Order vitamins"].map((title) => ({ id: uid(), title, done: false })),
-      streaks: [
-        { id: uid(), title: "No scrolling in bed", days: 6, goal: 7 },
-        { id: uid(), title: "No sugar on weekdays", days: 13, goal: 14 },
-      ],
-      journal: [],
-      week: seedWeek(),
-
-      addBlock: (b) => set((s) => ({ week: [...s.week, { ...b, id: uid(), done: false }] })),
-      moveBlock: (id, date, start) =>
-        set((s) => ({ week: s.week.map((w) => (w.id === id ? { ...w, date, start } : w)) })),
-      resizeBlock: (id, dur) =>
-        set((s) => ({ week: s.week.map((w) => (w.id === id ? { ...w, dur: clamp(dur, 15, 8 * 60) } : w)) })),
-      toggleBlock: (id) => set((s) => ({ week: s.week.map((w) => (w.id === id ? { ...w, done: !w.done } : w)) })),
-      removeBlock: (id) => set((s) => ({ week: s.week.filter((w) => w.id !== id) })),
-
-      setWater: (n) => set((s) => ({ water: clamp(n, 0, s.waterGoal) })),
-      setSleep: (h) =>
+    (set) => {
+      const patchDay = (date: string, f: (d: DayLog) => Partial<DayLog>) =>
         set((s) => {
-          const sleep = [...s.sleep];
-          sleep[todayIdx()] = clamp(Math.round(h * 2) / 2, 0, 12);
-          return { sleep };
-        }),
-      addMove: (n) => set((s) => ({ moveMin: clamp(s.moveMin + n, 0, 600) })),
-      addPages: (n) =>
-        set((s) => ({
-          reading: {
-            ...s.reading,
-            pages: clamp(s.reading.pages + n, 0, 9999),
-            week: clamp(s.reading.week + n, 0, 99999),
-          },
+          const d = dayOf(s.days, date);
+          return { days: { ...s.days, [date]: { ...d, ...f(d) } } };
+        });
+      return {
+        days: { [today()]: { ...emptyDay(), water: 3, sleep: 7, pages: 5 } },
+        waterGoal: 8,
+        moveGoal: 30,
+        reading: { book: "Atomic Habits", goal: 20 },
+        brainDump: ["dentist tue 4pm", "gym every mon wed fri 7am", "buy flowers"],
+        habits: ["Move for 30 minutes", "Read before bed", "Phone down by 10", "Plan tomorrow"].map((title) => ({
+          id: uid(),
+          title,
         })),
-      setMood: (mood) => set({ mood }),
-      setEnergy: (energy) => set({ energy }),
-      dump: (text) => set((s) => ({ brainDump: [...s.brainDump, text] })),
-      removeDump: (i) => set((s) => ({ brainDump: s.brainDump.filter((_, j) => j !== i) })),
-      addPlan: (text) =>
-        set((s) => {
-          const m = text.match(/(\d{1,2}(?::\d{2})?\s*(?:am|pm))/i);
-          const time = m ? m[1].replace(/\s+/g, "").toLowerCase() : "anytime";
-          const title = m ? text.replace(m[0], "").trim() : text;
-          const hour = m ? parseInt(m[1], 10) % 12 + (/pm/i.test(m[1]) ? 12 : 0) : 12;
-          return {
-            plan: [...s.plan, { id: uid(), time, title, part: hour >= 17 ? "evening" : "morning", done: false }],
-          };
+        list: ["Book the flights", "Renew passport", "Order vitamins"].map((title) => ({ id: uid(), title, done: false })),
+        streaks: [
+          { id: uid(), title: "No scrolling in bed", days: 6, goal: 7 },
+          { id: uid(), title: "No sugar on weekdays", days: 13, goal: 14 },
+        ],
+        week: seedWeek(),
+
+        addBlock: (b) => set((s) => ({ week: [...s.week, { ...b, id: uid(), done: false }] })),
+        moveBlock: (id, date, start) =>
+          set((s) => ({ week: s.week.map((w) => (w.id === id ? { ...w, date, start } : w)) })),
+        resizeBlock: (id, dur) =>
+          set((s) => ({ week: s.week.map((w) => (w.id === id ? { ...w, dur: clamp(dur, 15, 8 * 60) } : w)) })),
+        toggleBlock: (id) => set((s) => ({ week: s.week.map((w) => (w.id === id ? { ...w, done: !w.done } : w)) })),
+        removeBlock: (id) => set((s) => ({ week: s.week.filter((w) => w.id !== id) })),
+
+        setWater: (date, n) => set((s) => {
+          const d = dayOf(s.days, date);
+          return { days: { ...s.days, [date]: { ...d, water: clamp(n, 0, s.waterGoal) } } };
         }),
-      togglePlan: (id) => set((s) => ({ plan: s.plan.map((p) => (p.id === id ? { ...p, done: !p.done } : p)) })),
-      toggleHabit: (id, day) =>
-        set((s) => ({
-          habits: s.habits.map((h) =>
-            h.id === id ? { ...h, week: h.week.map((v, i) => (i === day ? !v : v)) } : h,
-          ),
-        })),
-      addListItem: (title) => set((s) => ({ list: [...s.list, { id: uid(), title, done: false }] })),
-      toggleListItem: (id) => set((s) => ({ list: s.list.map((l) => (l.id === id ? { ...l, done: !l.done } : l)) })),
-      writeJournal: (text) =>
-        set((s) => ({ journal: [{ date: isoDate(), text }, ...s.journal.filter((e) => e.date !== isoDate())] })),
-    }),
-    { name: "grach-planner" },
+        setSleep: (date, h) => patchDay(date, () => ({ sleep: clamp(Math.round(h * 2) / 2, 0, 14) })),
+        addMove: (date, n) => patchDay(date, (d) => ({ move: clamp(d.move + n, 0, 600) })),
+        addPages: (date, n) => patchDay(date, (d) => ({ pages: clamp(d.pages + n, 0, 9999) })),
+        setMood: (date, mood) => patchDay(date, () => ({ mood })),
+        setEnergy: (date, energy) => patchDay(date, () => ({ energy })),
+        toggleHabit: (date, id) => patchDay(date, (d) => ({ habits: { ...d.habits, [id]: !d.habits[id] } })),
+        writeLine: (date, line) => patchDay(date, () => ({ line })),
+        addPlan: (date, text) => {
+          const timed = parseTimed(text);
+          if (timed) {
+            set((s) => ({ week: [...s.week, { id: uid(), date, tone: "accent", done: false, ...timed }] }));
+          } else {
+            patchDay(date, (d) => ({ todos: [...d.todos, { id: uid(), title: text.trim(), done: false }] }));
+          }
+        },
+        toggleTodo: (date, id) =>
+          patchDay(date, (d) => ({ todos: d.todos.map((t) => (t.id === id ? { ...t, done: !t.done } : t)) })),
+        removeTodo: (date, id) => patchDay(date, (d) => ({ todos: d.todos.filter((t) => t.id !== id) })),
+
+        dump: (text) => set((s) => ({ brainDump: [...s.brainDump, text] })),
+        removeDump: (i) => set((s) => ({ brainDump: s.brainDump.filter((_, j) => j !== i) })),
+        addListItem: (title) => set((s) => ({ list: [...s.list, { id: uid(), title, done: false }] })),
+        toggleListItem: (id) => set((s) => ({ list: s.list.map((l) => (l.id === id ? { ...l, done: !l.done } : l)) })),
+      };
+    },
+    {
+      name: "grach-planner",
+      version: 1,
+      // v0 kept one global "today" that never rolled over. Move it into today's (and this week's) day logs.
+      migrate: (old, version) => {
+        const o = old as Record<string, any>;
+        if (version >= 1 || !o) return o as State;
+        const mon = weekStart();
+        const dateAt = (i: number) => {
+          const d = new Date(mon);
+          d.setDate(d.getDate() + i);
+          return localIso(d);
+        };
+        const tIdx = (new Date().getDay() + 6) % 7;
+        const days: Record<string, DayLog> = {};
+        const get = (date: string) => (days[date] ??= emptyDay());
+        (o.sleep as number[] | undefined)?.forEach((h, i) => {
+          if (i <= tIdx) get(dateAt(i)).sleep = h;
+        });
+        const habits: Habit[] = ((o.habits ?? []) as { id: string; title: string; week?: boolean[] }[]).map((h) => {
+          h.week?.forEach((v, i) => {
+            if (v && i <= tIdx) get(dateAt(i)).habits[h.id] = true;
+          });
+          return { id: h.id, title: h.title };
+        });
+        const t = get(today());
+        t.water = o.water ?? 0;
+        t.move = o.moveMin ?? 0;
+        t.pages = o.reading?.pages ?? 0;
+        t.mood = o.mood ?? null;
+        t.energy = o.energy ?? null;
+        const week: WeekBlock[] = [...(o.week ?? [])];
+        for (const p of (o.plan ?? []) as { title: string; time: string; done: boolean }[]) {
+          const timed = p.time !== "anytime" ? parseTimed(`${p.title} ${p.time}`) : null;
+          if (timed) week.push({ id: uid(), date: today(), tone: "accent", done: p.done, ...timed });
+          else t.todos.push({ id: uid(), title: p.title, done: p.done });
+        }
+        for (const e of (o.journal ?? []) as { date: string; text: string }[]) get(e.date).line = e.text;
+        return {
+          ...o,
+          days,
+          habits,
+          week,
+          reading: { book: o.reading?.book ?? "Atomic Habits", goal: o.reading?.goal ?? 20 },
+        } as unknown as State;
+      },
+    },
   ),
 );
 registerPersist(useStore);
-
-export { todayIdx };
