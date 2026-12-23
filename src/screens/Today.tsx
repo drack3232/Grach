@@ -411,8 +411,7 @@ function Sleep() {
     <Card title="Sleep" icon={Moon} meta={known.length ? `7 night avg ${avg.toFixed(1)}h` : "log last night"} className="xl:col-span-3">
       <div className="flex items-start justify-between">
         <div className="num text-5xl">
-          {cur ?? "–"}
-          <span className="text-xl text-muted">h</span>
+          {cur === null ? <span className="text-muted">—</span> : <>{cur}<span className="text-xl text-muted">h</span></>}
         </div>
         <div className="flex gap-2">
           <button className="pill-btn grid size-7 place-items-center" onClick={() => setSleep(date, (cur ?? 7) - 0.5)} aria-label="Less sleep">

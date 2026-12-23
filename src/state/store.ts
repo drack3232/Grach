@@ -237,8 +237,10 @@ export const useStore = create<State>()(
           else t.todos.push({ id: uid(), title: p.title, done: p.done });
         }
         for (const e of (o.journal ?? []) as { date: string; text: string }[]) get(e.date).line = e.text;
+        const { water: _w, sleep: _s, moveMin: _m, mood: _mo, energy: _e, plan: _p, journal: _j, ...rest } = o;
+        void [_w, _s, _m, _mo, _e, _p, _j];
         return {
-          ...o,
+          ...rest,
           days,
           habits,
           week,
